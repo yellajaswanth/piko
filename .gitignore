@@ -1,0 +1,17 @@
+# Secrets
+.env
+
+# Raw AI-generated images (large, not needed on RPi)
+assets/raw/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.Python
+
+# macOS
+.DS_Store
+
+# Previews
+/tmp/

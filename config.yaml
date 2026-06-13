@@ -1,0 +1,40 @@
+display:
+  rows: 32
+  cols: 64          # single panel width; 128 when two panels side-by-side
+  chain_length: 2   # number of daisy-chained panels
+  brightness: 60    # 0-100; overridden by schedule below
+  gpio_mapping: regular  # RPi 5 default
+
+brightness_schedule:
+  day:   { start: "07:00", end: "21:00", level: 60 }
+  night: { start: "21:00", end: "07:00", level: 15 }
+
+scene_duration_seconds: 45
+
+scenes:
+  - clock
+  - weather
+  - quote
+  - astro           # only renders at night or on astro events
+
+location:
+  lat: 37.7749
+  lon: -122.4194
+  city: "San Francisco"
+  timezone: "America/Los_Angeles"
+
+weather:
+  fetch_interval_minutes: 10
+  cold_threshold_f: 50
+
+astronomy:
+  fetch_interval_hours: 6
+
+quote:
+  fetch_interval_hours: 24
+
+apis:
+  # Open-Meteo and ZenQuotes need no keys
+  astronomy_api_id: ""
+  astronomy_api_secret: ""
+  claude_api_key: ""    # or set via ANTHROPIC_API_KEY in .env
