@@ -167,158 +167,145 @@ class Star:
 
 
 # ------------------------------------------------------------------ #
-# Piko placeholder                                                     #
+# Piko — DALL-E image frames                                           #
 # ------------------------------------------------------------------ #
 
+FRAMES_DIR  = Path(__file__).parent / "assets" / "piko_frames"
+PIKO_SIZE   = 200    # render size on screen (px)
+FRAME_RATE  = 6      # animation frames per second
+
+# Fallback mood mapping for moods without a raw image
+MOOD_FALLBACK = {
+    "stormy": "rainy",
+    "cloudy": "foggy",
+    "telescope": "sunny",
+}
+
+
+def _load_frames(mood: str) -> list:
+    """Load all 4 PIL frames for a mood, convert to pygame surfaces at PIKO_SIZE."""
+    actual = MOOD_FALLBACK.get(mood, mood)
+    frames = []
+    for i in range(1, 5):
+        p = FRAMES_DIR / f"{actual}_f{i}.png"
+        if p.exists():
+            from PIL import Image as PILImage
+            pil = PILImage.open(p).convert("RGBA")
+            # Center-crop to square
+            w, h   = pil.size
+            side   = min(w, h)
+            left   = (w - side) // 2
+            top    = (h - side) // 2
+            pil    = pil.crop((left, top, left + side, top + side))
+            pil    = pil.resize((PIKO_SIZE, PIKO_SIZE), PILImage.LANCZOS)
+            # Remove background: erase bright + unsaturated (gray/white) pixels.
+            # Piko's colors (brown, yellow, pink, black) are either dark or saturated
+            # so they won't be touched.
+            data = pil.load()
+            for y in range(pil.height):
+                for x in range(pil.width):
+                    r, g, b, a = data[x, y]
+                    brightness   = (r + g + b) / 3
+                    saturation   = max(r, g, b) - min(r, g, b)
+                    if brightness > 200 and saturation < 30:
+                        data[x, y] = (r, g, b, 0)
+
+            # PIL → pygame surface
+            raw    = pil.tobytes()
+            surf   = pygame.image.fromstring(raw, (PIKO_SIZE, PIKO_SIZE), "RGBA")
+            frames.append(surf)
+    return frames or None
+
+
 class Piko:
-    """Vector-style Piko drawn with pygame shapes — placeholder until real SVG arrives."""
+    """Piko rendered from DALL-E raw frames with breathing, bob, and reaction FX."""
 
     def __init__(self):
-        self.x       = PIKO_ZONE.centerx
-        self.y       = PIKO_ZONE.centery + 20
-        self.size    = 80
-        self.phase   = 0.0
-        self.blink   = 0
-        self.blink_t = self._next_blink()
-        self.reaction       = None
+        self.mood          = "sunny"
+        self.phase         = 0.0
+        self.frame_t       = 0.0
+        self.frame_idx     = 0
+        self.reaction      = None
         self.reaction_timer = 0
-        self.mood    = "sunny"
-        # Accessory animation
-        self.acc_phase = 0.0
+        self._cache: dict  = {}
+        self._frames       = self._get_frames("sunny")
 
-    def _next_blink(self):
-        return time.time() + random.uniform(3, 7)
+    def _get_frames(self, mood: str) -> list:
+        if mood not in self._cache:
+            frames = _load_frames(mood)
+            self._cache[mood] = frames
+        return self._cache[mood]
 
-    def set_mood(self, mood):
-        self.mood = mood
+    def set_mood(self, mood: str):
+        if mood != self.mood:
+            self.mood      = mood
+            self._frames   = self._get_frames(mood)
+            self.frame_idx = 0
 
     def tap(self):
-        reactions = ["spin", "jump", "wiggle", "star_burst"]
-        self.reaction       = random.choice(reactions)
-        self.reaction_timer = FPS * 1.5   # 1.5 seconds
+        self.reaction       = random.choice(["jump", "wiggle", "spin", "star_burst"])
+        self.reaction_timer = int(FPS * 1.5)
 
-    def update(self):
-        self.phase     += 0.05
-        self.acc_phase += 0.03
-        if time.time() > self.blink_t:
-            self.blink   = 5   # frames to stay closed
-            self.blink_t = self._next_blink()
-        if self.blink > 0:
-            self.blink -= 1
+    def update(self, dt: float):
+        self.phase   += dt * 2.0
+        self.frame_t += dt
+        if self.frame_t >= 1.0 / FRAME_RATE:
+            self.frame_t  = 0
+            n = len(self._frames) if self._frames else 1
+            self.frame_idx = (self.frame_idx + 1) % n
         if self.reaction_timer > 0:
             self.reaction_timer -= 1
         else:
             self.reaction = None
 
     def draw(self, surf):
-        s  = self.size
-        cx = self.x
-        # Breathing bob
-        bob = math.sin(self.phase) * 4
+        if not self._frames:
+            return
 
-        # Reaction transforms
-        angle  = 0
-        scale  = 1.0
-        shake  = 0
+        frame = self._frames[self.frame_idx % len(self._frames)]
+
+        # ── Breathing bob ──
+        bob   = math.sin(self.phase) * 5
+        scale = 1.0
+        angle = 0.0
+        shake = 0
+
+        # ── Reaction transforms ──
         if self.reaction == "jump":
-            bob -= abs(math.sin(self.reaction_timer / (FPS * 0.75) * math.pi)) * 30
-        elif self.reaction == "spin":
-            angle = (1 - self.reaction_timer / (FPS * 1.5)) * 360
+            progress = self.reaction_timer / (FPS * 1.5)
+            bob -= abs(math.sin(progress * math.pi)) * 40
         elif self.reaction == "wiggle":
-            shake = math.sin(self.reaction_timer * 0.8) * 10
+            shake = int(math.sin(self.reaction_timer * 0.6) * 12)
+        elif self.reaction == "spin":
+            progress = 1 - self.reaction_timer / (FPS * 1.5)
+            angle    = progress * 360
         elif self.reaction == "star_burst":
-            scale = 1.0 + 0.15 * math.sin(self.reaction_timer * 0.4)
+            scale = 1.0 + 0.12 * abs(math.sin(self.reaction_timer * 0.3))
 
-        cy  = int(self.y + bob)
-        cx2 = int(cx + shake)
-        r   = int(s * 0.5 * scale)
+        cx = PIKO_ZONE.centerx + shake
+        cy = int(PIKO_ZONE.centery + bob)
 
-        # ── Body (main circle) ──
-        BODY_COL  = (255, 220, 120)
-        DARK      = (80, 50, 20)
-        SHADOW    = (200, 160, 80)
+        # Apply scale
+        size = int(PIKO_SIZE * scale)
+        if size != PIKO_SIZE:
+            frame = pygame.transform.scale(frame, (size, size))
 
-        pygame.draw.circle(surf, SHADOW,   (cx2, cy + 4), r)
-        pygame.draw.circle(surf, BODY_COL, (cx2, cy),     r)
-        pygame.draw.circle(surf, DARK,     (cx2, cy),     r, 3)
+        # Apply rotation
+        if angle:
+            frame = pygame.transform.rotate(frame, angle)
 
-        # ── Eyes ──
-        eye_y   = cy - r // 5
-        eye_off = r // 3
-        eye_r   = r // 5
+        # Blit centred
+        r = frame.get_rect(center=(cx, cy))
+        surf.blit(frame, r)
 
-        for ex in [cx2 - eye_off, cx2 + eye_off]:
-            if self.blink > 0:
-                pygame.draw.line(surf, DARK, (ex - eye_r, eye_y), (ex + eye_r, eye_y), 3)
-            else:
-                pygame.draw.circle(surf, DARK,            (ex, eye_y), eye_r)
-                pygame.draw.circle(surf, (255, 255, 255), (ex - 2, eye_y - 2), eye_r // 3)
-
-        # ── Smile ──
-        smile_rect = pygame.Rect(cx2 - r//3, cy + r//10, r//1.5, r//3)
-        pygame.draw.arc(surf, DARK, smile_rect, math.pi, 2*math.pi, 3)
-
-        # ── Star on chest ──
-        star_col = (255, 240, 60) if self.reaction else (255, 220, 40)
-        pulse    = 1.0 + 0.1 * math.sin(self.phase * 2)
-        self._draw_star(surf, cx2, cy + r//3, int(r * 0.22 * pulse), star_col)
-
-        # ── Mood accessories ──
-        self._draw_accessory(surf, cx2, cy, r)
-
-    def _draw_star(self, surf, cx, cy, r, col):
-        pts = []
-        for i in range(10):
-            angle  = math.pi / 5 * i - math.pi / 2
-            radius = r if i % 2 == 0 else r * 0.45
-            pts.append((cx + math.cos(angle) * radius, cy + math.sin(angle) * radius))
-        if len(pts) >= 3:
-            pygame.draw.polygon(surf, col, pts)
-
-    def _draw_accessory(self, surf, cx, cy, r):
-        if self.mood == "sunny":
-            # Sunglasses
-            g_col = (30, 30, 30)
-            eye_y   = cy - r // 5
-            eye_off = r // 3
-            pygame.draw.rect(surf, g_col, (cx - eye_off - r//5, eye_y - r//6, r//2.5, r//4), border_radius=4)
-            pygame.draw.rect(surf, g_col, (cx + eye_off - r//5 + 2, eye_y - r//6, r//2.5, r//4), border_radius=4)
-            pygame.draw.line(surf, g_col, (cx - eye_off + r//5 - 2, eye_y), (cx + eye_off - r//5 + 2, eye_y), 2)
-        elif self.mood == "cold":
-            # Scarf
-            scarf_y = cy + r // 3
-            pygame.draw.ellipse(surf, (220, 60, 60), (cx - r, scarf_y, r*2, r//3))
-            # Hat
-            pygame.draw.rect(surf, (60, 60, 180), (cx - r//2, cy - r - r//3, r, r//3))
-            pygame.draw.rect(surf, (80, 80, 200), (cx - r*2//3, cy - r - r//2, r*4//3, r//4))
-        elif self.mood == "rainy":
-            # Rain drops around
-            for i in range(4):
-                dx = cx - 60 + i * 30 + int(math.sin(self.acc_phase + i) * 5)
-                dy = cy - 40 + int((self.acc_phase * 60 + i * 20) % 80)
-                pygame.draw.circle(surf, (100, 160, 255), (dx, dy), 3)
-        elif self.mood == "foggy":
-            # Lantern
-            lx, ly = cx + r + 10, cy + 10
-            pygame.draw.rect(surf, (200, 180, 80), (lx, ly, 16, 20), border_radius=3)
-            glow = pygame.Surface((40, 40), pygame.SRCALPHA)
-            pygame.draw.circle(glow, (255, 220, 80, 60), (20, 20), 20)
-            surf.blit(glow, (lx - 12, ly - 10))
-        elif self.mood == "sleeping":
-            # Zzz
+        # ── Zzz overlay for sleeping ──
+        if self.mood == "sleeping":
             for i, z in enumerate(["z", "Z", "Z"]):
-                zf  = font(10 + i * 4)
-                zs  = zf.render(z, True, (180, 180, 220))
-                off = int(math.sin(self.acc_phase + i) * 3)
-                surf.blit(zs, (cx + r - 5 + i * 12, cy - r - 10 - i * 14 + off))
-        elif self.mood == "windy":
-            # Motion lines
-            for i in range(3):
-                lx = cx - r - 10 - i * 8
-                ly = cy - 10 + i * 15
-                alpha_s = pygame.Surface((30, 3), pygame.SRCALPHA)
-                alpha_s.fill((255, 255, 255, 80 - i * 20))
-                surf.blit(alpha_s, (lx, ly))
+                zf  = font(12 + i * 5)
+                zs  = zf.render(z, True, (180, 180, 230))
+                off = int(math.sin(self.phase + i) * 4)
+                surf.blit(zs, (cx + PIKO_SIZE // 2 - 10 + i * 14,
+                               cy - PIKO_SIZE // 2 - 5 - i * 18 + off))
 
 
 # ------------------------------------------------------------------ #
@@ -566,7 +553,7 @@ def main():
         pygame.draw.ellipse(screen, ground_col, (-100, H - 60, W + 200, 120))
 
         # ── Piko ──
-        piko.update()
+        piko.update(dt)
         piko.draw(screen)
 
         # ── Info panel ──
