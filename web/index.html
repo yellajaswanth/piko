@@ -1,0 +1,937 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piko HD Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:ital,wght@0,400;0,600;0,700;1,500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0f14;
+    --chrome: #171a22;
+    --chrome-2: #20242f;
+    --chrome-line: #2c3140;
+    --ink: #e9ecf3;
+    --ink-dim: #8d95a8;
+    --accent: #ffcf4a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(1200px 700px at 50% 30%, #1a1e29 0%, var(--bg) 70%);
+    color: var(--ink);
+    font-family: Nunito, system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 18px; overflow: hidden; padding: 16px;
+  }
+
+  /* ---------- device ---------- */
+  .stage { position: relative; }
+  .device {
+    position: absolute; left: 0; top: 0;
+    width: 1336px; height: 776px; padding: 28px;
+    background: linear-gradient(160deg, #2a2e38, #121419);
+    border-radius: 34px;
+    box-shadow: 0 40px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 2px #0a0b0e;
+    transform-origin: 0 0;
+  }
+  .device::after {
+    content: "PIKO · 1280×720"; position: absolute; bottom: 7px; left: 0; right: 0;
+    text-align: center; font: 600 11px/1 Fredoka, sans-serif; letter-spacing: .3em; color: #4a5060;
+  }
+  .screen {
+    position: relative; width: 1280px; height: 720px; overflow: hidden;
+    border-radius: 10px; background: #000; isolation: isolate;
+  }
+  .sky { position: absolute; inset: 0; }
+  canvas { position: absolute; inset: 0; width: 1280px; height: 720px; pointer-events: none; }
+  #hills { position: absolute; left: 0; bottom: 0; width: 1280px; height: 240px; }
+
+  /* ---------- Piko ---------- */
+  #piko {
+    position: absolute; left: 33px; top: 246px; width: 594px; height: 440px;
+    overflow: visible; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  #piko .bob, #piko .react { transform-box: view-box; transform-origin: 200px 392px; }
+  #piko .spinner { transform-box: view-box; transform-origin: 200px 240px; }
+  .blink { transform-box: fill-box; transform-origin: center; animation: blink 5.2s infinite; }
+  @keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(.08); } }
+
+  .m-sunny .bob     { animation: bounce 1.1s ease-in-out infinite; }
+  .m-rainy .bob, .m-stormy .bob { animation: hop .9s cubic-bezier(.3,.6,.4,1) infinite; }
+  .m-cold .bob      { animation: shiver .14s linear infinite; }
+  .m-windy .bob     { animation: sway 1.6s ease-in-out infinite; }
+  .m-foggy .bob     { animation: drift 4s ease-in-out infinite; }
+  .m-sleeping .bob  { animation: breathe 3.6s ease-in-out infinite; }
+  .m-telescope .bob { animation: rock 3s ease-in-out infinite; }
+  .m-pointing .bob  { animation: bounce 2s ease-in-out infinite; }
+  @keyframes bounce { 0%,100% { transform: translateY(0) scale(1.02,.98); } 50% { transform: translateY(-16px) scale(.99,1.01); } }
+  @keyframes hop { 0%,100% { transform: translateY(0) rotate(-3deg) scale(1.04,.96); } 45% { transform: translateY(-30px) rotate(3deg) scale(.98,1.03); } }
+  @keyframes shiver { 0%,100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
+  @keyframes sway { 0%,100% { transform: rotate(-7deg) translateX(-6px); } 50% { transform: rotate(-2deg) translateX(4px); } }
+  @keyframes drift { 0%,100% { transform: translateX(-8px); } 50% { transform: translateX(8px); } }
+  @keyframes breathe { 0%,100% { transform: scale(1,1); } 50% { transform: scale(1.025,1.04); } }
+  @keyframes rock { 0%,100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+
+  .react.jump   { animation: r-jump .8s cubic-bezier(.3,.7,.4,1); }
+  .react.squish { animation: r-squish .7s ease-out; }
+  .react.wiggle { animation: r-wiggle .8s ease-in-out; }
+  .spinner.spin { animation: r-spin .9s cubic-bezier(.5,0,.3,1); }
+  @keyframes r-jump { 0% { transform: scale(1.15,.85); } 35% { transform: translateY(-110px) scale(.92,1.1); } 70% { transform: translateY(0) scale(1.18,.84); } 100% { transform: none; } }
+  @keyframes r-squish { 0% { transform: scale(1.2,.8); } 40% { transform: scale(.88,1.14); } 70% { transform: scale(1.06,.95); } 100% { transform: none; } }
+  @keyframes r-wiggle { 0%,100% { transform: rotate(0); } 20% { transform: rotate(-12deg); } 40% { transform: rotate(10deg); } 60% { transform: rotate(-7deg); } 80% { transform: rotate(4deg); } }
+  @keyframes r-spin { to { transform: rotate(360deg); } }
+
+  .zz { font: 700 30px Fredoka, sans-serif; fill: #c9d4ff; opacity: 0; animation: zz 3.6s ease-in infinite; }
+  .zz:nth-of-type(2) { animation-delay: 1.2s; font-size: 38px; }
+  .zz:nth-of-type(3) { animation-delay: 2.4s; font-size: 46px; }
+  @keyframes zz { 0% { opacity: 0; transform: translate(0,0); } 20% { opacity: .95; } 100% { opacity: 0; transform: translate(40px,-90px); } }
+  .steam { animation: steam 2.4s ease-in infinite; opacity: 0; }
+  .steam.s2 { animation-delay: 1.2s; }
+  @keyframes steam { 0% { opacity: 0; transform: translateY(8px); } 30% { opacity: .75; } 100% { opacity: 0; transform: translateY(-26px); } }
+  .ripple { transform-box: fill-box; transform-origin: center; animation: ripple 1.8s ease-out infinite; }
+  .ripple.r2 { animation-delay: .9s; }
+  @keyframes ripple { 0% { transform: scale(.3); opacity: .9; } 100% { transform: scale(1.4); opacity: 0; } }
+  .scarf-tail { transform-box: view-box; transform-origin: 92px 292px; animation: flap .35s ease-in-out infinite alternate; }
+  @keyframes flap { from { transform: rotate(-5deg) skewY(-3deg); } to { transform: rotate(6deg) skewY(4deg); } }
+  .lantern-glow { animation: flicker 1.7s infinite; }
+  @keyframes flicker { 0%,100% { opacity: .85; } 30% { opacity: .65; } 55% { opacity: 1; } 70% { opacity: .75; } }
+  .star-glow { animation: starpulse 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes starpulse { 0%,100% { opacity: .35; transform: scale(.9); } 50% { opacity: .9; transform: scale(1.25); } }
+  .bang { animation: bang 1.2s ease-in-out infinite; transform-box: fill-box; transform-origin: bottom; }
+  @keyframes bang { 0%,100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg) translateY(-4px); } }
+
+  /* speech bubble */
+  .bubble {
+    position: absolute; left: 330px; top: 250px; transform: translate(-50%, -100%) scale(.6);
+    background: #fff; color: #2b1a10; font: 600 26px/1.15 Fredoka, sans-serif;
+    padding: 14px 22px; border-radius: 22px; white-space: nowrap; opacity: 0;
+    box-shadow: 0 10px 30px rgba(0,0,0,.25); pointer-events: none;
+    transition: opacity .25s, transform .35s cubic-bezier(.3,1.6,.5,1);
+  }
+  .bubble::after {
+    content: ""; position: absolute; left: 50%; bottom: -12px; margin-left: -12px;
+    border: 12px solid transparent; border-bottom: 0; border-top-color: #fff;
+  }
+  .bubble.show { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+
+  .burst {
+    position: absolute; pointer-events: none; font-size: 30px; line-height: 1;
+    animation: burst 1s ease-out forwards;
+  }
+  @keyframes burst { 0% { opacity: 1; transform: translate(0,0) scale(.4) rotate(0); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.2) rotate(var(--rot)); } }
+
+  /* ---------- info panel ---------- */
+  .panel {
+    position: absolute; right: 40px; top: 40px; bottom: 40px; width: 580px;
+    padding: 34px 40px; border-radius: 32px;
+    background: rgba(10, 16, 34, .34);
+    backdrop-filter: blur(22px) saturate(1.3); -webkit-backdrop-filter: blur(22px) saturate(1.3);
+    border: 1px solid rgba(255,255,255,.16);
+    box-shadow: 0 20px 50px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.12);
+    color: #fff; display: flex; flex-direction: column;
+  }
+  .clock { font: 600 118px/1 Fredoka, sans-serif; letter-spacing: -2px; display: flex; align-items: baseline; text-shadow: 0 4px 24px rgba(0,0,0,.18); }
+  .clock .colon { animation: colon 2s steps(1) infinite; padding: 0 2px; }
+  @keyframes colon { 50% { opacity: .25; } }
+  .clock .ampm { font-size: 36px; font-weight: 500; margin-left: 12px; opacity: .8; letter-spacing: 1px; }
+  .daterow { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  .date { font: 600 26px Nunito, sans-serif; opacity: .9; }
+  .city { font: 600 15px Nunito, sans-serif; padding: 6px 14px; border-radius: 99px; background: rgba(255,255,255,.14); letter-spacing: .02em; }
+  .city .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #7ee08a; margin-right: 7px; vertical-align: 1px; }
+  .city.demo .dot { background: #ffcf4a; }
+
+  .wx {
+    margin-top: 20px; padding: 22px 26px; border-radius: 24px;
+    background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.1);
+    display: grid; grid-template-columns: 104px 1fr; column-gap: 20px; align-items: center;
+  }
+  .wx-icon svg { width: 104px; height: 104px; display: block; filter: drop-shadow(0 6px 14px rgba(0,0,0,.18)); }
+  .wx-temp { font: 600 78px/1 Fredoka, sans-serif; }
+  .wx-temp small { font-size: 34px; opacity: .7; vertical-align: 30px; margin-left: 2px; }
+  .wx-label { font: 600 22px Nunito, sans-serif; opacity: .9; margin-top: 4px; }
+  .wx-stats { grid-column: 1 / -1; display: flex; gap: 10px; margin-top: 18px; }
+  .stat { flex: 1; background: rgba(0,0,0,.14); border-radius: 14px; padding: 10px 12px; }
+  .stat b { display: block; font: 600 22px Fredoka, sans-serif; }
+  .stat span { font: 700 12px Nunito, sans-serif; text-transform: uppercase; letter-spacing: .08em; opacity: .65; }
+
+  .quote { margin-top: auto; padding-top: 18px; cursor: pointer; }
+  .quote .mark { font: 700 64px/0.5 Fredoka, sans-serif; color: var(--accent); display: block; height: 26px; }
+  .quote p { margin: 0; font: italic 500 24px/1.38 Nunito, sans-serif; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; transition: opacity .4s; }
+  .quote .author { margin-top: 12px; font: 600 18px Nunito, sans-serif; opacity: .7; }
+
+  /* ---------- controls ---------- */
+  .controls {
+    display: flex; gap: 22px; align-items: center; flex-wrap: wrap; justify-content: center;
+    background: var(--chrome); border: 1px solid var(--chrome-line); border-radius: 16px; padding: 10px 14px;
+    max-width: 100%;
+  }
+  .group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .lbl { font: 700 11px Nunito, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-dim); }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+  .chip, .btn {
+    font: 600 13px Nunito, sans-serif; color: var(--ink); background: var(--chrome-2);
+    border: 1px solid var(--chrome-line); border-radius: 99px; padding: 6px 12px; cursor: pointer;
+  }
+  .chip:hover, .btn:hover { border-color: #444b5e; }
+  .chip.on, .btn.on { background: var(--accent); color: #2a1d05; border-color: var(--accent); }
+  input[type=range] { width: 200px; accent-color: var(--accent); }
+  #hourLbl { font: 600 13px Fredoka, sans-serif; min-width: 64px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+  .hint { font-size: 12px; color: var(--ink-dim); }
+  kbd { font: 600 11px Fredoka, sans-serif; background: var(--chrome-2); border: 1px solid var(--chrome-line); border-radius: 5px; padding: 1px 6px; }
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+  <div class="device" id="device">
+    <div class="screen" id="screen">
+      <div class="sky" id="sky"></div>
+      <canvas id="back"></canvas>
+      <svg id="hills" viewBox="0 0 1280 240" preserveAspectRatio="none">
+        <path id="hillFar" d="M0 90 C 180 40, 360 40, 560 80 S 940 130, 1280 60 V240 H0 Z"/>
+        <path id="hillNear" d="M0 150 C 220 100, 420 110, 640 150 S 1060 190, 1280 140 V240 H0 Z"/>
+      </svg>
+      <svg id="piko" viewBox="-70 20 540 400" aria-label="Piko"></svg>
+      <canvas id="front"></canvas>
+      <div class="bubble" id="bubble"></div>
+
+      <div class="panel">
+        <div class="clock" id="clock"></div>
+        <div class="daterow">
+          <div class="date" id="date"></div>
+          <div class="city" id="city"><span class="dot"></span>San Francisco</div>
+        </div>
+        <div class="wx">
+          <div class="wx-icon" id="wxIcon"></div>
+          <div>
+            <div class="wx-temp" id="wxTemp"></div>
+            <div class="wx-label" id="wxLabel"></div>
+          </div>
+          <div class="wx-stats">
+            <div class="stat"><span>Wind</span><b id="wxWind"></b></div>
+            <div class="stat"><span>Humidity</span><b id="wxHum"></b></div>
+            <div class="stat"><span>High / Low</span><b id="wxHL"></b></div>
+          </div>
+        </div>
+        <div class="quote" id="quote" title="Tap for another quote">
+          <span class="mark">“</span>
+          <p id="quoteText"></p>
+          <div class="author" id="quoteAuthor"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="controls">
+  <div class="group"><span class="lbl">Mood</span><div class="chips" id="moodChips"></div></div>
+  <div class="group">
+    <span class="lbl">Time</span>
+    <input type="range" id="hour" min="0" max="23.75" step="0.25">
+    <span id="hourLbl"></span>
+    <button class="btn" id="liveBtn">Live</button>
+  </div>
+</div>
+<div class="hint">Click Piko to poke · <kbd>M</kbd> next mood · <kbd>T</kbd> next time · <kbd>L</kbd> live · <kbd>Space</kbd> poke</div>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const W = 1280, H = 720;
+const LAT = 37.7749, LON = -122.4194, COLD_F = 50;
+
+/* ------------------------------------------------------------------ */
+/* State                                                               */
+/* ------------------------------------------------------------------ */
+const MOODS = ['auto','sunny','rainy','stormy','foggy','cold','windy','sleeping','telescope','pointing'];
+const NIGHT_MOODS = new Set(['sleeping','telescope']);
+const state = {
+  moodSel: 'auto',
+  hourSel: null,           // null = live clock
+  live: null,              // live weather from Open-Meteo
+  quoteIdx: 0,
+};
+
+const DEMO = {
+  sunny:     { temp: 72, code: 0,  wind: 6,  hum: 41, hi: 76, lo: 58 },
+  rainy:     { temp: 57, code: 63, wind: 9,  hum: 92, hi: 60, lo: 52 },
+  stormy:    { temp: 61, code: 95, wind: 19, hum: 95, hi: 64, lo: 55 },
+  foggy:     { temp: 55, code: 45, wind: 4,  hum: 97, hi: 61, lo: 51 },
+  cold:      { temp: 41, code: 71, wind: 7,  hum: 70, hi: 45, lo: 34 },
+  windy:     { temp: 63, code: 2,  wind: 24, hum: 48, hi: 66, lo: 54 },
+  sleeping:  { temp: 52, code: 0,  wind: 3,  hum: 78, hi: 66, lo: 50 },
+  telescope: { temp: 50, code: 0,  wind: 2,  hum: 64, hi: 63, lo: 48 },
+  pointing:  { temp: 66, code: 1,  wind: 7,  hum: 55, hi: 70, lo: 56 },
+};
+
+const QUOTES = [
+  ["The obstacle is the way.", "Marcus Aurelius"],
+  ["We suffer more often in imagination than in reality.", "Seneca"],
+  ["It's not what happens to you, but how you react to it that matters.", "Epictetus"],
+  ["Waste no more time arguing what a good man should be. Be one.", "Marcus Aurelius"],
+  ["Luck is what happens when preparation meets opportunity.", "Seneca"],
+  ["No man is free who is not master of himself.", "Epictetus"],
+  ["The happiness of your life depends upon the quality of your thoughts.", "Marcus Aurelius"],
+  ["Begin at once to live, and count each separate day as a separate life.", "Seneca"],
+  ["First say to yourself what you would be; then do what you have to do.", "Epictetus"],
+  ["Very little is needed to make a happy life; it is all within yourself.", "Marcus Aurelius"],
+  ["While we are postponing, life speeds by.", "Seneca"],
+  ["Wealth consists not in having great possessions, but in having few wants.", "Epictetus"],
+];
+const dayOfYear = d => Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5);
+state.quoteIdx = dayOfYear(new Date()) % QUOTES.length;
+
+function nowHour() { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
+function hour() { return state.hourSel ?? nowHour(); }
+const isNight = h => h < 6 || h >= 22;
+
+function codeToMood(code, wind, temp) {
+  if (wind >= 15) return 'windy';
+  if (temp != null && temp < COLD_F) return 'cold';
+  if (code <= 3) return 'sunny';
+  if (code >= 45 && code < 50) return 'foggy';
+  if (code >= 51 && code < 68) return 'rainy';
+  if (code >= 71 && code < 78) return 'cold';
+  if (code >= 80 && code < 83) return 'rainy';
+  if (code >= 95) return 'stormy';
+  return 'sunny';
+}
+function mood() {
+  if (state.moodSel !== 'auto') return state.moodSel;
+  if (isNight(hour())) return 'sleeping';
+  return state.live ? codeToMood(state.live.code, state.live.wind, state.live.temp) : 'sunny';
+}
+/* weather shown on the panel: live in auto mode, otherwise a demo set matching the mood */
+function wxData() {
+  if (state.moodSel === 'auto' && state.live) return { ...state.live, live: true };
+  const m = state.moodSel === 'auto' ? mood() : state.moodSel;
+  return { ...DEMO[m], live: false };
+}
+
+/* ------------------------------------------------------------------ */
+/* Piko — vector, drawn for an HD panel                               */
+/* ------------------------------------------------------------------ */
+const L = '#3a2210';
+const SW = 6;
+function starPts(cx, cy, R, r) {
+  const p = [];
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r : R;
+    p.push((cx + Math.cos(a) * rr).toFixed(1) + ',' + (cy + Math.sin(a) * rr).toFixed(1));
+  }
+  return p.join(' ');
+}
+const arm = (x, y, a, len = 86, tip = '') =>
+  `<g transform="translate(${x} ${y}) rotate(${a})"><rect x="-14" y="-21" width="${len}" height="42" rx="21" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/>${tip}</g>`;
+
+const EYES = {
+  open: () => [150, 250].map(x => `<g class="blink">
+      <circle cx="${x}" cy="222" r="21" fill="#1c100a"/>
+      <circle cx="${x + 7}" cy="213" r="8" fill="#fff"/>
+      <circle cx="${x - 7}" cy="231" r="3.6" fill="#fff"/>
+      <path d="M${x + 9} 226 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="#fff" opacity=".9"/></g>`).join(''),
+  happy: () => [150, 250].map(x => `<path d="M${x - 17} 228 Q${x} 204 ${x + 17} 228" fill="none" stroke="${L}" stroke-width="7" stroke-linecap="round"/>`).join(''),
+  squint: () => `<path d="M136 210 L162 222 L136 234" fill="none" stroke="${L}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+                 <path d="M264 210 L238 222 L264 234" fill="none" stroke="${L}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`,
+  sleep: () => [150, 250].map(x => `<path d="M${x - 17} 220 Q${x} 236 ${x + 17} 220" fill="none" stroke="${L}" stroke-width="7" stroke-linecap="round"/>`).join(''),
+  wink: () => `<path d="M133 228 Q150 204 167 228" fill="none" stroke="${L}" stroke-width="7" stroke-linecap="round"/>` +
+    `<g class="blink"><circle cx="250" cy="222" r="21" fill="#1c100a"/><circle cx="257" cy="213" r="8" fill="#fff"/><circle cx="243" cy="231" r="3.6" fill="#fff"/></g>`,
+};
+const MOUTHS = {
+  smile: `<path d="M182 257 Q200 292 218 257 Q200 265 182 257Z" fill="#c8323c" stroke="${L}" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M191 276 Q200 268 209 276 Q200 284 191 276Z" fill="#ff8590"/>`,
+  o: `<ellipse cx="200" cy="265" rx="8" ry="10" fill="#c8323c" stroke="${L}" stroke-width="4"/>`,
+  sleepy: `<path d="M191 262 Q200 270 209 262" fill="none" stroke="${L}" stroke-width="5" stroke-linecap="round"/>`,
+  wavy: `<path d="M184 266 q8 -8 16 0 q8 8 16 0" fill="none" stroke="${L}" stroke-width="5" stroke-linecap="round"/>`,
+};
+
+const POSES = {
+  sunny:     { eyes: 'open',   mouth: 'smile',  arms: [150, 30] },
+  rainy:     { eyes: 'open',   mouth: 'smile',  arms: [215, -35] },
+  stormy:    { eyes: 'squint', mouth: 'o',      arms: [215, -35] },
+  foggy:     { eyes: 'squint', mouth: 'wavy',   arms: [140, 25] },
+  cold:      { eyes: 'happy',  mouth: 'sleepy', arms: null },
+  windy:     { eyes: 'squint', mouth: 'smile',  arms: [188, -8] },
+  sleeping:  { eyes: 'sleep',  mouth: 'sleepy', arms: [118, 62] },
+  telescope: { eyes: 'wink',   mouth: 'o',      arms: [145, -38] },
+  pointing:  { eyes: 'open',   mouth: 'smile',  arms: [145, -6] },
+};
+
+function pikoSVG(m) {
+  const p = POSES[m];
+  const sitting = m === 'sleeping' || m === 'telescope';
+  let back = '', front = '', under = '', over = '';
+
+  // ground shadow / puddle
+  if (m === 'rainy' || m === 'stormy') {
+    under += `<ellipse cx="200" cy="394" rx="170" ry="22" fill="rgba(150,195,245,.55)"/>
+      <ellipse class="ripple" cx="120" cy="394" rx="40" ry="8" fill="none" stroke="rgba(230,245,255,.9)" stroke-width="3"/>
+      <ellipse class="ripple r2" cx="290" cy="396" rx="46" ry="9" fill="none" stroke="rgba(230,245,255,.9)" stroke-width="3"/>`;
+  } else {
+    under += `<ellipse cx="200" cy="394" rx="135" ry="15" fill="rgba(0,0,0,.2)"/>`;
+  }
+
+  // arms behind body
+  if (p.arms) {
+    const [la, ra] = p.arms;
+    back += arm(100, 268, la);
+    if (m === 'pointing') {
+      back += arm(300, 262, ra, 118, `<rect x="92" y="-30" width="34" height="18" rx="9" fill="url(#fur)" stroke="${L}" stroke-width="5"/>`);
+    } else back += arm(300, 268, ra, m === 'foggy' ? 92 : 86);
+  }
+
+  // feet (standing: behind body; sitting: in front with pads)
+  const feetStand = `<ellipse cx="150" cy="372" rx="42" ry="26" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/>
+                     <ellipse cx="250" cy="372" rx="42" ry="26" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/>`;
+  const feetSit = [138, 262].map(x => `<ellipse cx="${x}" cy="358" rx="40" ry="34" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/>
+      <ellipse cx="${x}" cy="364" rx="20" ry="16" fill="#f2c08a"/>
+      <circle cx="${x - 16}" cy="340" r="6" fill="#f2c08a"/><circle cx="${x}" cy="335" r="6" fill="#f2c08a"/><circle cx="${x + 16}" cy="340" r="6" fill="#f2c08a"/>`).join('');
+  if (!sitting) back += feetStand;
+
+  // head tuft & ears
+  back += `<path d="M168 122 L176 90 L190 112 L200 80 L212 112 L226 92 L232 122 Z" fill="url(#fur)" stroke="${L}" stroke-width="${SW}" stroke-linejoin="round"/>`;
+  back += [[116, 132, 108, 126], [284, 132, 292, 126]].map(([x, y, ix, iy]) =>
+    `<circle cx="${x}" cy="${y}" r="43" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/><circle cx="${ix}" cy="${iy}" r="23" fill="#f3bd80"/>`).join('');
+
+  // body
+  const body = `<ellipse cx="200" cy="238" rx="125" ry="129" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/>
+    <ellipse cx="160" cy="160" rx="46" ry="26" fill="#fff" opacity=".08" transform="rotate(-24 160 160)"/>`;
+
+  // belly star
+  const starDim = m === 'sleeping' ? ' opacity=".75"' : '';
+  let star = `<polygon points="${starPts(200, 322, 37, 17)}" fill="url(#starG)" stroke="#e1a400" stroke-width="5" stroke-linejoin="round"${starDim}/>`;
+  if (m === 'telescope') star = `<circle class="star-glow" cx="200" cy="322" r="52" fill="url(#glow)"/>` + star;
+
+  // face
+  const face = `<ellipse cx="110" cy="262" rx="19" ry="11" fill="#ff8fa3" opacity=".6"/>
+    <ellipse cx="290" cy="262" rx="19" ry="11" fill="#ff8fa3" opacity=".6"/>
+    <ellipse cx="200" cy="258" rx="38" ry="27" fill="#e2aa6c"/>
+    ${EYES[p.eyes]()}
+    ${MOUTHS[p.mouth]}
+    <ellipse cx="200" cy="243" rx="11" ry="7.5" fill="${L}"/><ellipse cx="197" cy="241" rx="3.5" ry="2" fill="#fff" opacity=".6"/>`;
+
+  // accessories
+  if (m === 'sunny') {
+    over += `<g>
+      <path d="M104 207 H296" stroke="#111" stroke-width="8" stroke-linecap="round"/>
+      <rect x="112" y="200" width="78" height="46" rx="15" fill="#141414"/>
+      <rect x="210" y="200" width="78" height="46" rx="15" fill="#141414"/>
+      <rect x="186" y="206" width="28" height="9" fill="#141414"/>
+      <path d="M126 222 l14 -12 M136 232 l20 -18 M224 222 l14 -12 M234 232 l20 -18" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".85"/>
+    </g>`;
+  }
+  if (m === 'cold') {
+    over += `<path d="M84 186 Q86 74 200 70 Q314 74 316 186 Z" fill="#5b8fd6" stroke="${L}" stroke-width="${SW}" stroke-linejoin="round"/>
+      <path d="M140 90 V170 M170 78 V170 M200 74 V170 M230 78 V170 M260 90 V170" stroke="#4a78bb" stroke-width="5" stroke-linecap="round"/>
+      <path d="M74 172 Q200 146 326 172 L326 202 Q200 178 74 202 Z" fill="#eef1f6" stroke="${L}" stroke-width="${SW}" stroke-linejoin="round"/>
+      <circle cx="200" cy="64" r="27" fill="#f8f7f2" stroke="${L}" stroke-width="${SW}"/>`;
+    front += `<path class="steam" d="M190 296 q-8 -10 0 -20 q8 -10 0 -20" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+      <path class="steam s2" d="M210 296 q-8 -10 0 -20 q8 -10 0 -20" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+      <path d="M236 316 q30 0 30 18 q0 18 -30 18" fill="none" stroke="${L}" stroke-width="14" stroke-linecap="round"/>
+      <path d="M236 316 q30 0 30 18 q0 18 -30 18" fill="none" stroke="#f08f7d" stroke-width="6" stroke-linecap="round"/>
+      <rect x="160" y="298" width="80" height="70" rx="13" fill="#f08f7d" stroke="${L}" stroke-width="${SW}"/>
+      <path d="M200 316 v32 M186 324 l28 16 M186 340 l28 -16" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+      ${arm(96, 276, 38, 80)}${arm(304, 276, 142, 80)}
+      <circle cx="160" cy="330" r="17" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/>
+      <circle cx="240" cy="330" r="17" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/>`;
+  }
+  if (m === 'windy') {
+    front += `<g class="scarf-tail">
+        <path d="M96 282 C50 266 10 300 -46 276 L-50 302 C10 326 50 296 98 306 Z" fill="#e2574c" stroke="${L}" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M-46 276 l-14 -4 M-48 289 l-16 0 M-50 302 l-14 4" stroke="${L}" stroke-width="4" stroke-linecap="round"/>
+        <path d="M40 285 l6 22 M10 290 l4 22" stroke="#f6d4a0" stroke-width="5" stroke-linecap="round"/>
+      </g>
+      <path d="M84 270 Q200 304 316 270 L312 294 Q200 330 88 294 Z" fill="#e2574c" stroke="${L}" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M130 288 l4 20 M200 296 l0 22 M270 288 l-4 20" stroke="#f6d4a0" stroke-width="5" stroke-linecap="round"/>`;
+  }
+  if (m === 'sleeping') {
+    over += `<path d="M86 182 Q100 66 214 64 Q306 64 356 150 Q320 130 316 182 Z" fill="#7166d8" stroke="${L}" stroke-width="${SW}" stroke-linejoin="round"/>
+      <path d="M150 110 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3z M250 96 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z M300 128 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="#ffe27a"/>
+      <path d="M76 170 Q200 144 324 170 L324 198 Q200 172 76 198 Z" fill="#f4f1ff" stroke="${L}" stroke-width="${SW}" stroke-linejoin="round"/>
+      <circle cx="358" cy="156" r="23" fill="#f4f1ff" stroke="${L}" stroke-width="${SW}"/>
+      <text class="zz" x="330" y="96">z</text><text class="zz" x="330" y="96">z</text><text class="zz" x="330" y="96">Z</text>`;
+  }
+  if (m === 'telescope') {
+    front += `<g transform="translate(296 236) rotate(-38)">
+        <rect x="-44" y="-12" width="22" height="24" rx="5" fill="#2c375e" stroke="${L}" stroke-width="5"/>
+        <rect x="-26" y="-17" width="120" height="34" rx="8" fill="#3f4f86" stroke="${L}" stroke-width="5"/>
+        <rect x="88" y="-23" width="56" height="46" rx="9" fill="#5c70b5" stroke="${L}" stroke-width="5"/>
+        <rect x="20" y="-17" width="10" height="34" fill="#d9a64a"/><rect x="100" y="-23" width="9" height="46" fill="#d9a64a"/>
+        <ellipse cx="144" cy="0" rx="6" ry="21" fill="#bfe3ff" stroke="${L}" stroke-width="4"/>
+      </g>
+      <circle cx="318" cy="222" r="19" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/>
+      <g class="bang"><path d="M84 52 l10 40" stroke="#ffd23f" stroke-width="10" stroke-linecap="round"/><circle cx="99" cy="108" r="6" fill="#ffd23f"/></g>`;
+  }
+  if (m === 'foggy') {
+    front += `<circle class="lantern-glow" cx="378" cy="352" r="86" fill="url(#lglow)"/>
+      <path d="M362 318 Q378 296 394 318" fill="none" stroke="${L}" stroke-width="5"/>
+      <rect x="360" y="318" width="36" height="12" rx="4" fill="#4b3a2a" stroke="${L}" stroke-width="4"/>
+      <rect x="356" y="330" width="44" height="50" rx="9" fill="#ffd66b" stroke="${L}" stroke-width="5"/>
+      <path d="M378 366 q-8 -10 0 -24 q8 14 0 24z" fill="#ff8a3d"/>
+      <rect x="360" y="380" width="36" height="10" rx="4" fill="#4b3a2a" stroke="${L}" stroke-width="4"/>
+      <circle cx="378" cy="306" r="17" fill="url(#fur)" stroke="${L}" stroke-width="${SW}"/>`;
+  }
+
+  return `
+  <defs>
+    <radialGradient id="fur" cx="40%" cy="32%" r="78%">
+      <stop offset="0" stop-color="#c99055"/><stop offset=".6" stop-color="#a0642f"/><stop offset="1" stop-color="#7b4820"/>
+    </radialGradient>
+    <radialGradient id="starG" cx="45%" cy="40%" r="65%">
+      <stop offset="0" stop-color="#fff6b8"/><stop offset=".55" stop-color="#ffdb45"/><stop offset="1" stop-color="#f3b40a"/>
+    </radialGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#fff2a0" stop-opacity=".95"/><stop offset="1" stop-color="#ffd23f" stop-opacity="0"/></radialGradient>
+    <radialGradient id="lglow"><stop offset="0" stop-color="#ffe9a0" stop-opacity=".85"/><stop offset="1" stop-color="#ffc94a" stop-opacity="0"/></radialGradient>
+  </defs>
+  ${under}
+  <g class="bob"><g class="react"><g class="spinner">
+    ${back}${body}${star}${face}${sitting ? feetSit : ''}${over}${front}
+  </g></g></g>`;
+}
+
+let renderedMood = null;
+function renderPiko(m) {
+  if (m === renderedMood) return;
+  renderedMood = m;
+  const svg = $('#piko');
+  svg.innerHTML = pikoSVG(m);
+  svg.setAttribute('class', 'm-' + m);
+  say(pick(LINES[m]), 2600);
+}
+
+/* ------------------------------------------------------------------ */
+/* Reactions                                                           */
+/* ------------------------------------------------------------------ */
+const LINES = {
+  sunny: ["Sun's out!", "Shades on ✌", "Perfect day!"],
+  rainy: ["Splish splash!", "Puddle time!", "I love rain!"],
+  stormy: ["Eep! Thunder!", "Hold me…", "Stay cozy!"],
+  foggy: ["Can't see a thing…", "Lantern on!", "Spooky fog…"],
+  cold: ["Brr… cocoa time", "So toasty ☕", "Bundle up!"],
+  windy: ["Whoaaa!", "Hold onto your hat!", "Wheee!"],
+  sleeping: ["zz… huh?", "five more minutes…", "zzz…"],
+  telescope: ["Look! A meteor!", "Make a wish ✨", "So many stars!"],
+  pointing: ["Read this one!", "Wise words →", "Today's thought!"],
+};
+const pick = a => a[Math.floor(Math.random() * a.length)];
+let bubbleTimer;
+function say(text, ms = 2000) {
+  const b = $('#bubble');
+  b.textContent = text;
+  b.classList.add('show');
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => b.classList.remove('show'), ms);
+}
+function poke() {
+  const m = mood();
+  const svg = $('#piko');
+  const react = svg.querySelector('.react'), spinner = svg.querySelector('.spinner');
+  if (!react) return;
+  const kinds = m === 'sleeping' ? ['squish'] : ['jump', 'squish', 'wiggle', 'spin'];
+  const k = pick(kinds);
+  const el = k === 'spin' ? spinner : react;
+  react.classList.remove('jump', 'squish', 'wiggle'); spinner.classList.remove('spin');
+  void el.getBoundingClientRect();
+  el.classList.add(k);
+  el.addEventListener('animationend', () => el.classList.remove(k), { once: true });
+  say(pick(LINES[m]));
+  const glyphs = m === 'sleeping' ? ['💤'] : ['✨', '⭐', '💛', '✨'];
+  const scr = $('#screen');
+  for (let i = 0; i < 10; i++) {
+    const s = document.createElement('div');
+    s.className = 'burst';
+    s.textContent = pick(glyphs);
+    const a = Math.random() * Math.PI * 2, d = 120 + Math.random() * 120;
+    s.style.left = (310 + Math.random() * 40) + 'px';
+    s.style.top = (430 + Math.random() * 40) + 'px';
+    s.style.setProperty('--dx', Math.cos(a) * d + 'px');
+    s.style.setProperty('--dy', Math.sin(a) * d - 60 + 'px');
+    s.style.setProperty('--rot', (Math.random() * 360 - 180) + 'deg');
+    scr.appendChild(s);
+    setTimeout(() => s.remove(), 1000);
+  }
+}
+$('#piko').addEventListener('click', poke);
+
+/* ------------------------------------------------------------------ */
+/* Sky, hills, colour helpers                                          */
+/* ------------------------------------------------------------------ */
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const SKY = [
+  [0, '#05051a', '#160d2e'], [4.8, '#120c2e', '#3b2552'], [6, '#d9744c', '#f6b97a'],
+  [7.5, '#5d9fe0', '#bfe0f5'], [12, '#3b8be0', '#a6d2f5'], [16.5, '#5797d8', '#cde3f1'],
+  [18.2, '#e4844a', '#f8c27a'], [19.4, '#8f4870', '#e2896a'], [20.6, '#272152', '#4b3163'],
+  [22, '#0a0a24', '#1a1238'], [24, '#05051a', '#160d2e'],
+];
+function skyAt(h) {
+  for (let i = 0; i < SKY.length - 1; i++) {
+    const [h0, t0, b0] = SKY[i], [h1, t1, b1] = SKY[i + 1];
+    if (h >= h0 && h < h1) { const t = (h - h0) / (h1 - h0); return [mix(hex(t0), hex(t1), t), mix(hex(b0), hex(b1), t)]; }
+  }
+  return [hex(SKY[0][1]), hex(SKY[0][2])];
+}
+function daylight(h) { if (h < 5 || h >= 21) return 0; if (h < 7) return (h - 5) / 2; if (h < 19) return 1; return (21 - h) / 2; }
+const TINT = { rainy: ['#6f7a88', .6], stormy: ['#3f4656', .75], foggy: ['#b4bcc6', .65], cold: ['#a9bad0', .35], windy: ['#9fb6cc', .15] };
+
+function paintSky(h, m) {
+  let [top, bot] = skyAt(h);
+  const d = daylight(h);
+  const tint = TINT[m];
+  if (tint) {
+    const k = tint[1] * (0.35 + 0.65 * d);
+    top = mix(top, hex(tint[0]), k); bot = mix(bot, hex(tint[0]), k);
+  }
+  $('#sky').style.background = `linear-gradient(180deg, ${rgb(top)} 0%, ${rgb(bot)} 78%)`;
+  let far = mix(hex('#13202a'), hex('#5f9a5c'), d), near = mix(hex('#0c161a'), hex('#4b8a4e'), d);
+  if (tint) { far = mix(far, hex(tint[0]), tint[1] * .35); near = mix(near, hex(tint[0]), tint[1] * .25); }
+  if (m === 'cold') { far = mix(far, hex('#e8eef6'), .55 * (.3 + .7 * d)); near = mix(near, hex('#f3f6fb'), .6 * (.3 + .7 * d)); }
+  $('#hillFar').setAttribute('fill', rgb(far));
+  $('#hillNear').setAttribute('fill', rgb(near));
+}
+
+/* ------------------------------------------------------------------ */
+/* Canvases                                                            */
+/* ------------------------------------------------------------------ */
+const bctx = $('#back').getContext('2d'), fctx = $('#front').getContext('2d');
+let ratio = 1;
+function sizeCanvases(scale) {
+  ratio = Math.min(2.5, (window.devicePixelRatio || 1) * scale);
+  for (const c of [$('#back'), $('#front')]) {
+    c.width = Math.round(W * ratio); c.height = Math.round(H * ratio);
+  }
+}
+const R = (a, b) => a + Math.random() * (b - a);
+
+const stars = Array.from({ length: 170 }, () => ({ x: R(0, W), y: R(0, H * .62), r: R(.6, 2.2), ph: R(0, 7), sp: R(.8, 2.4) }));
+const clouds = Array.from({ length: 7 }, (_, i) => ({ x: R(-200, W), y: R(30, 260), s: R(.7, 1.5), v: R(8, 20) }));
+const rain = Array.from({ length: 360 }, () => ({ x: R(-100, W + 300), y: R(-H, H), v: R(900, 1400), len: R(14, 30) }));
+const snow = Array.from({ length: 160 }, () => ({ x: R(0, W), y: R(-H, H), r: R(1.5, 4.8), v: R(30, 80), ph: R(0, 7) }));
+const fog = Array.from({ length: 14 }, () => ({ x: R(-300, W), y: R(260, 720), rx: R(260, 480), ry: R(60, 130), v: R(10, 30) * (Math.random() < .5 ? -1 : 1), a: R(.35, .65) }));
+const leaves = Array.from({ length: 18 }, () => ({ x: R(0, W + 200), y: R(80, 650), v: R(380, 650), rot: R(0, 7), vr: R(-6, 6), ph: R(0, 7), c: pick(['#7cb342', '#e8a33d', '#c76b2a', '#9ccc65']) }));
+const streaks = Array.from({ length: 22 }, () => ({ x: R(0, W + 400), y: R(40, 680), v: R(700, 1100), len: R(90, 240), a: R(.15, .4) }));
+const fireflies = Array.from({ length: 14 }, () => ({ x: R(40, 620), y: R(480, 690), ph: R(0, 7), sp: R(.5, 1.4) }));
+const sparkles = Array.from({ length: 16 }, () => ({ x: R(40, 640), y: R(40, 420), ph: R(0, 7), s: R(5, 11) }));
+let splashes = [], meteors = [], flash = 0, bolt = null, nextBolt = 3, nextMeteor = 2;
+
+function drawCloud(ctx, x, y, s, col, a) {
+  ctx.fillStyle = rgb(col, a);
+  ctx.beginPath();
+  for (const [dx, dy, r] of [[0, 10, 38], [42, -14, 50], [92, -4, 42], [128, 14, 32], [62, 18, 40]]) {
+    ctx.moveTo(x + (dx + r) * s, y + dy * s); ctx.arc(x + dx * s, y + dy * s, r * s, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
+function sparkle(ctx, x, y, s, a) {
+  ctx.fillStyle = `rgba(255,250,220,${a})`;
+  ctx.beginPath();
+  ctx.moveTo(x, y - s); ctx.quadraticCurveTo(x, y, x + s, y); ctx.quadraticCurveTo(x, y, x, y + s);
+  ctx.quadraticCurveTo(x, y, x - s, y); ctx.quadraticCurveTo(x, y, x, y - s); ctx.fill();
+}
+
+let last = performance.now(), T = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
+  const h = hour(), m = mood(), d = daylight(h);
+  renderPiko(m);
+  paintSky(h, m);
+
+  /* ---------- back layer: stars, sun/moon, clouds, meteors ---------- */
+  const b = bctx;
+  b.setTransform(ratio, 0, 0, ratio, 0, 0);
+  b.clearRect(0, 0, W, H);
+  const cloudy = ['rainy', 'stormy', 'foggy'].includes(m);
+  const starA = (1 - d) * (cloudy ? .25 : 1);
+  if (starA > .02) for (const s of stars) {
+    b.fillStyle = `rgba(255,255,240,${starA * (.55 + .45 * Math.sin(T * s.sp + s.ph))})`;
+    b.beginPath(); b.arc(s.x, s.y, s.r, 0, Math.PI * 2); b.fill();
+  }
+  // sun
+  if (h >= 5.5 && h <= 20.5 && !cloudy) {
+    const p = (h - 5.5) / 15, sx = 60 + p * 1160, sy = 600 - Math.sin(Math.PI * p) * 500;
+    const g = b.createRadialGradient(sx, sy, 0, sx, sy, 220);
+    g.addColorStop(0, 'rgba(255,240,170,.75)'); g.addColorStop(.25, 'rgba(255,220,120,.25)'); g.addColorStop(1, 'rgba(255,200,100,0)');
+    b.fillStyle = g; b.fillRect(sx - 220, sy - 220, 440, 440);
+    if (m === 'sunny') {
+      b.save(); b.translate(sx, sy); b.rotate(T * .15);
+      b.fillStyle = 'rgba(255,236,150,.16)';
+      for (let i = 0; i < 12; i++) { b.rotate(Math.PI / 6); b.beginPath(); b.moveTo(-10, 60); b.lineTo(10, 60); b.lineTo(0, 200 + 30 * Math.sin(T * 2 + i)); b.fill(); }
+      b.restore();
+    }
+    b.fillStyle = '#fff3b0'; b.beginPath(); b.arc(sx, sy, 44, 0, Math.PI * 2); b.fill();
+    b.fillStyle = '#ffd84a'; b.beginPath(); b.arc(sx, sy, 38, 0, Math.PI * 2); b.fill();
+  }
+  // moon
+  if ((h >= 19.5 || h < 6.5) && !(m === 'stormy' || m === 'rainy')) {
+    const nh = h >= 19.5 ? h - 19.5 : h + 4.5, p = nh / 11;
+    const mx = 80 + p * 1120, my = 560 - Math.sin(Math.PI * p) * 470;
+    const g = b.createRadialGradient(mx, my, 0, mx, my, 160);
+    g.addColorStop(0, 'rgba(230,235,255,.35)'); g.addColorStop(1, 'rgba(230,235,255,0)');
+    b.fillStyle = g; b.fillRect(mx - 160, my - 160, 320, 320);
+    b.save();
+    b.beginPath(); b.rect(mx - 40, my - 40, 80, 80); b.arc(mx + 16, my - 10, 30, 0, Math.PI * 2);
+    b.clip('evenodd');
+    b.fillStyle = '#f4efd6'; b.beginPath(); b.arc(mx, my, 34, 0, Math.PI * 2); b.fill();
+    b.restore();
+  }
+  // meteors
+  const meteorRate = m === 'telescope' ? 1.3 : (d < .2 && !cloudy ? 7 : Infinity);
+  nextMeteor -= dt;
+  if (nextMeteor <= 0) { nextMeteor = R(.4, 1.6) * meteorRate; if (meteorRate < Infinity) meteors.push({ x: R(300, 1200), y: R(20, 200), age: 0, v: R(700, 1000) }); }
+  meteors = meteors.filter(mt => (mt.age += dt) < .9);
+  for (const mt of meteors) {
+    const k = mt.age * mt.v, x = mt.x - k, y = mt.y + k * .55, fade = 1 - mt.age / .9;
+    const g = b.createLinearGradient(x, y, x + 140, y - 77);
+    g.addColorStop(0, `rgba(255,255,255,${fade})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+    b.strokeStyle = g; b.lineWidth = 3; b.lineCap = 'round';
+    b.beginPath(); b.moveTo(x, y); b.lineTo(x + 140, y - 77); b.stroke();
+  }
+  // sunny sparkles
+  if (m === 'sunny' || m === 'pointing') for (const s of sparkles) {
+    const a = Math.max(0, Math.sin(T * 1.6 + s.ph)); if (a > .05) sparkle(b, s.x, s.y, s.s * a, a * .85);
+  }
+  // clouds
+  const cloudSet = { rainy: 7, stormy: 7, foggy: 5, windy: 5, cold: 4, pointing: 2, sunny: 2, telescope: 0, sleeping: 2 }[m] ?? 3;
+  const ccol = m === 'stormy' ? mix(hex('#20242e'), hex('#565d6e'), d) : m === 'rainy' ? mix(hex('#2a3040'), hex('#8e98a8'), d) : mix(hex('#2c3350'), hex('#ffffff'), d);
+  const cspeed = m === 'windy' ? 9 : 1;
+  for (let i = 0; i < cloudSet; i++) {
+    const c = clouds[i];
+    c.x -= c.v * cspeed * dt; if (c.x < -260) { c.x = W + R(20, 200); c.y = R(30, 260); }
+    drawCloud(b, c.x, c.y, c.s * (cloudy ? 1.3 : 1), ccol, cloudy ? .92 : .8);
+  }
+  // lightning bolt + flash timer
+  if (m === 'stormy') {
+    nextBolt -= dt;
+    if (nextBolt <= 0) {
+      nextBolt = R(3, 7); flash = 1;
+      let x = R(500, 1200), y = 60; const pts = [[x, y]];
+      while (y < 520) { x += R(-40, 40); y += R(30, 70); pts.push([x, y]); }
+      bolt = pts;
+    }
+    if (bolt && flash > .4) {
+      b.strokeStyle = `rgba(255,255,220,${flash})`; b.lineWidth = 4; b.shadowColor = '#fff6c0'; b.shadowBlur = 20;
+      b.beginPath(); bolt.forEach(([x, y], i) => i ? b.lineTo(x, y) : b.moveTo(x, y)); b.stroke(); b.shadowBlur = 0;
+    }
+  } else flash = 0;
+  // fireflies at night
+  if (d < .3 && (m === 'sleeping' || m === 'telescope')) for (const f of fireflies) {
+    const fx = f.x + Math.sin(T * f.sp + f.ph) * 30, fy = f.y + Math.cos(T * f.sp * .7 + f.ph) * 18;
+    const a = .4 + .6 * Math.max(0, Math.sin(T * 2 * f.sp + f.ph));
+    const g = b.createRadialGradient(fx, fy, 0, fx, fy, 14);
+    g.addColorStop(0, `rgba(230,255,140,${a})`); g.addColorStop(1, 'rgba(230,255,140,0)');
+    b.fillStyle = g; b.fillRect(fx - 14, fy - 14, 28, 28);
+  }
+
+  /* ---------- front layer: rain, snow, fog, wind ---------- */
+  const f = fctx;
+  f.setTransform(ratio, 0, 0, ratio, 0, 0);
+  f.clearRect(0, 0, W, H);
+  if (m === 'rainy' || m === 'stormy') {
+    const slant = m === 'stormy' ? .32 : .16, n = m === 'stormy' ? 360 : 240;
+    f.strokeStyle = 'rgba(200,222,255,.55)'; f.lineWidth = 2; f.lineCap = 'round';
+    f.beginPath();
+    for (let i = 0; i < n; i++) {
+      const r = rain[i];
+      r.y += r.v * dt; r.x -= r.v * slant * dt;
+      if (r.y > H) {
+        if (Math.random() < .25) splashes.push({ x: r.x, y: R(600, 715), age: 0 });
+        r.y = R(-120, -10); r.x = R(-100, W + 300);
+      }
+      f.moveTo(r.x, r.y); f.lineTo(r.x + r.len * slant, r.y - r.len);
+    }
+    f.stroke();
+    splashes = splashes.filter(s => (s.age += dt) < .35);
+    f.strokeStyle = 'rgba(220,235,255,.6)'; f.lineWidth = 1.5;
+    for (const s of splashes) { const k = s.age / .35; f.beginPath(); f.ellipse(s.x, s.y, 4 + k * 12, 1.5 + k * 4, 0, Math.PI, 0); f.stroke(); }
+  }
+  if (m === 'cold') {
+    f.fillStyle = 'rgba(255,255,255,.9)';
+    f.beginPath();
+    for (const s of snow) {
+      s.y += s.v * dt; s.x += Math.sin(T + s.ph) * 22 * dt;
+      if (s.y > H) { s.y = R(-40, -5); s.x = R(0, W); }
+      f.moveTo(s.x + s.r, s.y); f.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    }
+    f.fill();
+  }
+  if (m === 'foggy') {
+    for (const c of fog) {
+      c.x += c.v * dt;
+      if (c.x > W + c.rx) c.x = -c.rx; if (c.x < -c.rx) c.x = W + c.rx;
+      f.save(); f.translate(c.x, c.y); f.scale(1, c.ry / c.rx);
+      const g = f.createRadialGradient(0, 0, 0, 0, 0, c.rx);
+      g.addColorStop(0, `rgba(225,230,236,${c.a})`); g.addColorStop(1, 'rgba(225,230,236,0)');
+      f.fillStyle = g; f.fillRect(-c.rx, -c.rx, c.rx * 2, c.rx * 2); f.restore();
+    }
+  }
+  if (m === 'windy') {
+    f.lineCap = 'round';
+    for (const s of streaks) {
+      s.x -= s.v * dt; if (s.x < -s.len) { s.x = W + R(0, 300); s.y = R(40, 680); }
+      f.strokeStyle = `rgba(255,255,255,${s.a})`; f.lineWidth = 2.5;
+      f.beginPath(); f.moveTo(s.x, s.y); f.quadraticCurveTo(s.x + s.len / 2, s.y - 10, s.x + s.len, s.y); f.stroke();
+    }
+    for (const l of leaves) {
+      l.x -= l.v * dt; l.rot += l.vr * dt; if (l.x < -30) { l.x = W + R(0, 200); l.y = R(80, 650); }
+      f.save(); f.translate(l.x, l.y + Math.sin(T * 3 + l.ph) * 24); f.rotate(l.rot);
+      f.fillStyle = l.c; f.beginPath(); f.ellipse(0, 0, 11, 5, 0, 0, Math.PI * 2); f.fill();
+      f.strokeStyle = 'rgba(0,0,0,.25)'; f.lineWidth = 1; f.beginPath(); f.moveTo(-10, 0); f.lineTo(10, 0); f.stroke();
+      f.restore();
+    }
+  }
+  if (flash > 0) {
+    f.fillStyle = `rgba(255,255,235,${flash * .45})`; f.fillRect(0, 0, W, H);
+    flash = Math.max(0, flash - dt * 2.2);
+  }
+
+  updatePanel(h);
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------------------------------------------ */
+/* Info panel                                                          */
+/* ------------------------------------------------------------------ */
+const ICON = (() => {
+  const cloud = (fill = '#fff', y = 0) => `<path d="M17 ${46 + y} h31 a11 11 0 0 0 0-22 a15 15 0 0 0-28-4 a10 10 0 0 0-3 26z" fill="${fill}"/>`;
+  const sun = (cx = 32, cy = 32, r = 13) => `<g stroke="#ffd23f" stroke-width="4" stroke-linecap="round">${
+    Array.from({ length: 8 }, (_, i) => { const a = i * Math.PI / 4; return `<line x1="${cx + Math.cos(a) * (r + 5)}" y1="${cy + Math.sin(a) * (r + 5)}" x2="${cx + Math.cos(a) * (r + 10)}" y2="${cy + Math.sin(a) * (r + 10)}"/>`; }).join('')
+  }</g><circle cx="${cx}" cy="${cy}" r="${r}" fill="#ffd23f"/>`;
+  const moon = `<path d="M40 12 a20 20 0 1 0 14 30 a16 16 0 0 1 -14 -30z" fill="#f4efd6"/>`;
+  return {
+    sun: () => sun(),
+    moon: () => moon,
+    partly: night => (night ? `<g transform="translate(-6 -8) scale(.85)">${moon}</g>` : sun(24, 24, 10)) + cloud('#fff', 4),
+    cloud: () => cloud('#e8edf4'),
+    rain: () => cloud('#dfe6ef', -6) + `<g stroke="#7fb8ff" stroke-width="4" stroke-linecap="round"><line x1="22" y1="48" x2="18" y2="58"/><line x1="33" y1="48" x2="29" y2="58"/><line x1="44" y1="48" x2="40" y2="58"/></g>`,
+    storm: () => cloud('#9aa3b3', -6) + `<path d="M34 40 l-8 13 h8 l-5 11 14-16 h-8 l5-8z" fill="#ffd23f"/>`,
+    fog: () => cloud('#e8edf4', -8) + `<g stroke="#cfd6df" stroke-width="4" stroke-linecap="round"><line x1="12" y1="46" x2="52" y2="46"/><line x1="18" y1="54" x2="46" y2="54"/></g>`,
+    snow: () => cloud('#eef3f9', -6) + `<g fill="#fff"><circle cx="22" cy="51" r="3"/><circle cx="33" cy="56" r="3"/><circle cx="44" cy="51" r="3"/></g>`,
+    wind: () => `<g fill="none" stroke="#e8f1ff" stroke-width="4.5" stroke-linecap="round"><path d="M8 24 h30 a7 7 0 1 0 -7 -7"/><path d="M8 34 h42 a7 7 0 1 1 -7 7"/><path d="M8 44 h22"/></g>`,
+  };
+})();
+function describe(code, wind, night) {
+  if (wind >= 15 && code <= 3) return ['Windy', 'wind'];
+  if (code === 0) return night ? ['Clear night', 'moon'] : ['Sunny', 'sun'];
+  if (code <= 2) return ['Partly cloudy', 'partly'];
+  if (code === 3) return ['Overcast', 'cloud'];
+  if (code < 50) return ['Foggy', 'fog'];
+  if (code < 58) return ['Drizzle', 'rain'];
+  if (code < 68) return ['Rain', 'rain'];
+  if (code < 78) return ['Snow', 'snow'];
+  if (code < 83) return ['Showers', 'rain'];
+  if (code < 90) return ['Snow showers', 'snow'];
+  return ['Thunderstorm', 'storm'];
+}
+
+let lastPanelKey = '';
+function updatePanel(h) {
+  const d = new Date();
+  if (state.hourSel != null) { d.setHours(Math.floor(h), Math.round((h % 1) * 60), 0); }
+  const hh = d.getHours(), mm = String(d.getMinutes()).padStart(2, '0');
+  const h12 = hh % 12 || 12;
+  const wx = wxData();
+  const night = isNight(h) || h < 6.5 || h >= 19.5;
+  const key = [h12, mm, d.toDateString(), JSON.stringify(wx), night, state.quoteIdx].join('|');
+  if (key === lastPanelKey) return;
+  lastPanelKey = key;
+  $('#clock').innerHTML = `${h12}<span class="colon">:</span>${mm}<span class="ampm">${hh < 12 ? 'AM' : 'PM'}</span>`;
+  $('#date').textContent = d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  const [label, icon] = describe(wx.code, wx.wind, night);
+  $('#wxIcon').innerHTML = `<svg viewBox="0 0 64 64">${ICON[icon](night)}</svg>`;
+  $('#wxTemp').innerHTML = `${Math.round(wx.temp)}<small>°F</small>`;
+  $('#wxLabel').textContent = label;
+  $('#wxWind').textContent = `${Math.round(wx.wind)} mph`;
+  $('#wxHum').textContent = wx.hum != null ? `${Math.round(wx.hum)}%` : '—';
+  $('#wxHL').textContent = wx.hi != null ? `${Math.round(wx.hi)}° / ${Math.round(wx.lo)}°` : '—';
+  const city = $('#city');
+  city.classList.toggle('demo', !wx.live);
+  city.lastChild.textContent = wx.live ? 'San Francisco · live' : 'Demo weather';
+  const [q, a] = QUOTES[state.quoteIdx];
+  $('#quoteText').textContent = q;
+  $('#quoteAuthor').textContent = '— ' + a;
+}
+$('#quote').addEventListener('click', () => { state.quoteIdx = (state.quoteIdx + 1) % QUOTES.length; });
+
+/* ------------------------------------------------------------------ */
+/* Live weather (Open-Meteo, no key)                                   */
+/* ------------------------------------------------------------------ */
+async function fetchWeather() {
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}` +
+      `&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m` +
+      `&daily=temperature_2m_max,temperature_2m_min&forecast_days=1` +
+      `&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto`;
+    const r = await (await fetch(url)).json();
+    const c = r.current;
+    state.live = {
+      temp: c.temperature_2m, code: c.weather_code, wind: c.wind_speed_10m, hum: c.relative_humidity_2m,
+      hi: r.daily.temperature_2m_max[0], lo: r.daily.temperature_2m_min[0],
+    };
+  } catch (e) { console.warn('weather fetch failed', e); }
+}
+fetchWeather();
+setInterval(fetchWeather, 10 * 60 * 1000);
+
+/* ------------------------------------------------------------------ */
+/* Controls                                                            */
+/* ------------------------------------------------------------------ */
+const chips = $('#moodChips');
+MOODS.forEach(m => {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.dataset.mood = m;
+  b.textContent = m === 'auto' ? 'Auto' : m[0].toUpperCase() + m.slice(1);
+  b.onclick = () => setMood(m);
+  chips.appendChild(b);
+});
+function setMood(m) {
+  state.moodSel = m;
+  const h = hour();
+  if (NIGHT_MOODS.has(m) && !isNight(h) && h > 5 && h < 20) setHour(23);
+  else if (m !== 'auto' && !NIGHT_MOODS.has(m) && (h < 7 || h >= 20)) setHour(m === 'sunny' ? 13 : 10.5);
+  syncControls();
+}
+function setHour(h) { state.hourSel = h; syncControls(); }
+function fmtHour(h) { const hh = Math.floor(h), mm = Math.round((h % 1) * 60); return `${hh % 12 || 12}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`; }
+function syncControls() {
+  chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.mood === state.moodSel));
+  const h = hour();
+  $('#hour').value = h;
+  $('#hourLbl').textContent = fmtHour(h);
+  $('#liveBtn').classList.toggle('on', state.hourSel == null);
+}
+$('#hour').addEventListener('input', e => setHour(parseFloat(e.target.value)));
+$('#liveBtn').onclick = () => { state.hourSel = null; syncControls(); };
+setInterval(() => { if (state.hourSel == null) syncControls(); }, 15000);
+
+const HOURS = [0, 6, 8, 12, 17, 18.5, 19.5, 21];
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'm' || k === 'r') setMood(MOODS[(MOODS.indexOf(state.moodSel) + 1) % MOODS.length]);
+  else if (k === 't') { const h = hour(); setHour(HOURS.find(x => x > h + .01) ?? HOURS[0]); }
+  else if (k === 'l') { state.hourSel = null; state.moodSel = 'auto'; syncControls(); }
+  else if (k === ' ') { e.preventDefault(); poke(); }
+});
+
+/* ------------------------------------------------------------------ */
+/* Fit device to window                                                */
+/* ------------------------------------------------------------------ */
+function fit() {
+  const s = Math.min((innerWidth - 32) / 1336, (innerHeight - 130) / 776, 1.6);
+  $('#device').style.transform = `scale(${s})`;
+  $('#stage').style.width = 1336 * s + 'px';
+  $('#stage').style.height = 776 * s + 'px';
+  sizeCanvases(s);
+}
+addEventListener('resize', fit);
+fit();
+syncControls();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
