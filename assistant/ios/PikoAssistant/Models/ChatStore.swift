@@ -54,10 +54,11 @@ final class ChatStore {
         setMood(typing ? .listening : .idle)
     }
 
-    func poke() {
+    /// `extraLines` lets the stage mix in weather lines from the desk display.
+    func poke(extraLines: [String] = []) {
         guard !isBusy else { return }
         setMood(.happy, for: .seconds(1.4))
-        bubble = SampleData.pokeLines.randomElement()
+        bubble = (SampleData.pokeLines + extraLines).randomElement()
     }
 
     // MARK: Sending

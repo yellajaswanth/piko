@@ -3,13 +3,19 @@ import SwiftUI
 /// The "home" of a new chat: Piko takes centre stage, says hello and offers ideas.
 struct StageView: View {
     @Environment(ChatStore.self) private var store
+    @Environment(DisplayStore.self) private var display
     var ns: Namespace.ID
     var onSuggestion: (String) -> Void
+    var onDesk: () -> Void = {}
 
     @State private var look: CGPoint = .zero
 
     var body: some View {
+        let ambient = display.look(at: display.now)
         VStack(spacing: 0) {
+            WeatherGlance(onTap: onDesk)
+                .padding(.top, 6)
+
             Spacer(minLength: 8)
 
             if let line = store.bubble {
@@ -19,7 +25,7 @@ struct StageView: View {
                     .padding(.bottom, 14)
             }
 
-            PikoView(mood: store.mood, look: look)
+            PikoView(mood: store.mood, weather: ambient, look: look)
                 .matchedGeometryEffect(id: "piko", in: ns)
                 .frame(maxWidth: 300)
                 .padding(.horizontal, 40)
@@ -32,7 +38,7 @@ struct StageView: View {
                         }
                         .onEnded { v in
                             withAnimation(.spring) { look = .zero }
-                            if abs(v.translation.width) < 6, abs(v.translation.height) < 6 { store.poke() }
+                            if abs(v.translation.width) < 6, abs(v.translation.height) < 6 { store.poke(extraLines: ambient.lines) }
                         }
                 )
                 .sensoryFeedback(.impact(weight: .light), trigger: store.bubble)

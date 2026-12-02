@@ -4,10 +4,13 @@ import SwiftUI
 /// Piko docks at the top and keeps reacting while the conversation scrolls below.
 struct RootView: View {
     @Environment(ChatStore.self) private var store
+    @Environment(DisplayStore.self) private var display
+    @Environment(\.colorScheme) private var colorScheme
     @Namespace private var pikoNS
 
     @State private var drawerOpen = false
     @State private var voiceMode = false
+    @State private var deskMode = false
     @State private var routeSheet: Message?
     @State private var draft = ""
 
@@ -27,7 +30,7 @@ struct RootView: View {
                 .shadow(color: .black.opacity(drawerOpen ? 0.25 : 0), radius: 30)
 
             if drawerOpen {
-                HistoryDrawer(onClose: toggleDrawer)
+                HistoryDrawer(onClose: toggleDrawer, onDesk: { toggleDrawer(); deskMode = true })
                     .frame(width: 300)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
@@ -38,6 +41,14 @@ struct RootView: View {
             if v.translation.width < -80, drawerOpen { toggleDrawer() }
         })
         .fullScreenCover(isPresented: $voiceMode) { VoiceModeView() }
+        .fullScreenCover(isPresented: $deskMode) { DeskView().environment(display) }
+        .task(id: "\(display.look(at: display.now))\(display.summary(at: display.now).temp)") {
+            // Piko greets you with the weather, like the desk display does.
+            if store.currentID == nil, !store.isBusy { store.bubble = display.greeting(at: .now) }
+        }
+        #if DEBUG
+        .onAppear { if UserDefaults.standard.bool(forKey: "openDesk") { deskMode = true } }
+        #endif
         .sheet(item: $routeSheet) { m in
             RoutingSheet(messageID: m.id).presentationDetents([.medium, .large])
         }
@@ -45,7 +56,8 @@ struct RootView: View {
 
     private var main: some View {
         ZStack {
-            StageBackground(mood: store.mood)
+            // At night the idle stage goes dark with Piko asleep, like the display.
+            StageBackground(mood: nightStage ? .sleeping : store.mood)
 
             VStack(spacing: 0) {
                 TopBar(onMenu: toggleDrawer)
@@ -54,13 +66,19 @@ struct RootView: View {
                     DockedPiko(ns: pikoNS)
                     ChatView(conversation: convo, onRouteTap: { routeSheet = $0 })
                 } else {
-                    StageView(ns: pikoNS, onSuggestion: { draft = $0 })
+                    StageView(ns: pikoNS, onSuggestion: { draft = $0 }, onDesk: { deskMode = true })
                 }
 
                 Composer(text: $draft, onVoice: { voiceMode = true })
             }
         }
         .animation(.spring(duration: 0.6, bounce: 0.2), value: store.currentID)
+        // The sleeping stage is always dark, so keep text readable in light mode too.
+        .environment(\.colorScheme, nightStage ? .dark : colorScheme)
+    }
+
+    private var nightStage: Bool {
+        store.current == nil && store.mood == .idle && display.look(at: display.now) == .sleeping
     }
 
     private func toggleDrawer() {
@@ -125,14 +143,15 @@ struct TopBar: View {
 
 struct DockedPiko: View {
     @Environment(ChatStore.self) private var store
+    @Environment(DisplayStore.self) private var display
     var ns: Namespace.ID
 
     var body: some View {
         HStack(spacing: 12) {
-            PikoView(mood: store.mood, showsShadow: false)
+            PikoView(mood: store.mood, weather: display.dayLook, showsShadow: false)
                 .matchedGeometryEffect(id: "piko", in: ns)
                 .frame(width: 74, height: 70)
-                .onTapGesture { store.poke() }
+                .onTapGesture { store.poke(extraLines: display.dayLook.lines) }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(store.mood.caption)

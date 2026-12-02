@@ -4,6 +4,7 @@ import SwiftUI
 struct HistoryDrawer: View {
     @Environment(ChatStore.self) private var store
     var onClose: () -> Void
+    var onDesk: () -> Void = {}
     @State private var query = ""
 
     private var filtered: [Conversation] {
@@ -51,6 +52,16 @@ struct HistoryDrawer: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 4)
+
+            Button(action: onDesk) {
+                Label("Desk display", systemImage: "sun.horizon")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).frame(height: 44)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 4)
+            .accessibilityHint("Clock, weather and today's quote, with Piko")
 
             List {
                 ForEach(sections, id: \.0) { title, items in

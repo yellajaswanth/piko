@@ -5,31 +5,56 @@ import SwiftUI
 /// blinking, bobbing, talking and the thinking glow.
 struct PikoView: View {
     var mood: PikoMood
+    /// Ambient look from the desk display. While `mood` is `.idle` Piko takes the full
+    /// weather pose; other chat moods keep their face and arms but keep the clothes on.
+    var weather: WeatherMood? = nil
     /// Where Piko is looking, -1...1 on each axis.
     var look: CGPoint = .zero
-    /// Draws the ground shadow. Off for the small avatar.
+    /// Draws the ground shadow (and rain puddle). Off for the small avatar.
     var showsShadow = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion)) { tl in
-            let t = tl.date.timeIntervalSinceReferenceDate
-            Canvas { ctx, size in
-                PikoRenderer(mood: mood, t: reduceMotion ? 0 : t, look: look, showsShadow: showsShadow)
-                    .draw(in: &ctx, size: size)
+        Color.clear
+            .aspectRatio(400 / 380, contentMode: .fit)
+            .overlay {
+                // Props (scarf tail, lantern, nightcap) reach past Piko's box, so the
+                // canvas is wider than the layout frame: logical x -70…470, y 20…420.
+                GeometryReader { geo in
+                    let s = min(geo.size.width / 400, geo.size.height / 380)
+                    TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion)) { tl in
+                        let t = tl.date.timeIntervalSinceReferenceDate
+                        Canvas { ctx, _ in
+                            PikoRenderer(mood: mood, weather: weather, t: reduceMotion ? 0 : t,
+                                         look: look, showsShadow: showsShadow)
+                                .draw(in: &ctx, scale: s)
+                        }
+                    }
+                    .frame(width: 540 * s, height: 400 * s)
+                    .offset(x: (geo.size.width - 400 * s) / 2 - 70 * s,
+                            y: (geo.size.height - 380 * s) / 2 - 20 * s)
+                }
+                .allowsHitTesting(false)
             }
-        }
-        .aspectRatio(400 / 380, contentMode: .fit)
-        .accessibilityElement()
-        .accessibilityLabel("Piko, \(mood.caption)")
+            .accessibilityElement()
+            .accessibilityAddTraits(.isImage)
+            .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        if mood == .idle, let weather { return "Piko, \(weather.outfit)" }
+        return "Piko, \(mood.caption)"
     }
 }
 
 // MARK: - Renderer
 
-private struct PikoRenderer {
+/// Draws Piko in the SVG's coordinate space (body centred on x 200, ground at y ≈ 394).
+/// Weather outfits live in `PikoOutfits.swift`.
+struct PikoRenderer {
     let mood: PikoMood
+    let weather: WeatherMood?
     let t: Double
     let look: CGPoint
     let showsShadow: Bool
@@ -50,20 +75,42 @@ private struct PikoRenderer {
 
     // MARK: Pose
 
-    private enum Eyes { case open, happy, squint, sleep, wide }
-    private enum Mouth { case smile, o(CGFloat), sleepy, wavy }
+    enum Eyes { case open, happy, squint, sleep, wide, wink }
+    enum Mouth { case smile, o(CGFloat), sleepy, wavy }
+
+    /// The full weather pose applies only while Piko isn't busy with the chat.
+    var pose: WeatherMood? { mood == .idle ? weather : nil }
+
+    var sitting: Bool { mood == .sleeping || pose == .sleeping || pose == .telescope }
 
     private var eyes: Eyes {
+        if let pose {
+            switch pose {
+            case .sunny, .rainy, .pointing: return isBlinking ? .sleep : .open
+            case .stormy, .foggy, .windy: return .squint
+            case .cold: return .happy
+            case .sleeping: return .sleep
+            case .telescope: return .wink
+            }
+        }
         switch mood {
-        case .idle, .speaking, .thinking: isBlinking ? .sleep : .open
-        case .listening: isBlinking ? .sleep : .wide
-        case .happy: .happy
-        case .sleeping: .sleep
-        case .confused: .squint
+        case .idle, .speaking, .thinking: return isBlinking ? .sleep : .open
+        case .listening: return isBlinking ? .sleep : .wide
+        case .happy: return .happy
+        case .sleeping: return .sleep
+        case .confused: return .squint
         }
     }
 
     private var mouth: Mouth {
+        if let pose {
+            switch pose {
+            case .sunny, .rainy, .windy, .pointing: return .smile
+            case .stormy, .telescope: return .o(0.6)
+            case .foggy: return .wavy
+            case .cold, .sleeping: return .sleepy
+            }
+        }
         switch mood {
         case .idle, .happy: return .smile
         case .listening: return .o(0.35)
@@ -76,16 +123,29 @@ private struct PikoRenderer {
         }
     }
 
-    /// Arm angles in degrees (left, right). 90 points straight down.
-    private var arms: (CGFloat, CGFloat) {
+    /// Arm angles in degrees (left, right). 90 points straight down. `nil` = arms are
+    /// drawn in front by the outfit (cocoa mug).
+    private var arms: (CGFloat, CGFloat)? {
+        if let pose {
+            switch pose {
+            case .sunny: return (150, 30)
+            case .rainy, .stormy: return (215, -35)
+            case .foggy: return (140, 25)
+            case .cold: return nil
+            case .windy: return (188, -8)
+            case .sleeping: return (118, 62)
+            case .telescope: return (145, -38)
+            case .pointing: return (145, -6)
+            }
+        }
         switch mood {
-        case .idle: (128, 52)
-        case .listening: (135, 45)
-        case .thinking: (128, -62 + 4 * sin(t * 2))
-        case .speaking: (128 + 6 * sin(t * 3), 18 + 22 * sin(t * 4.2))
-        case .happy: (215 + 10 * sin(t * 12), -35 - 10 * sin(t * 12))
-        case .sleeping: (118, 62)
-        case .confused: (140, 25)
+        case .idle: return (128, 52)
+        case .listening: return (135, 45)
+        case .thinking: return (128, -62 + 4 * sin(t * 2))
+        case .speaking: return (128 + 6 * sin(t * 3), 18 + 22 * sin(t * 4.2))
+        case .happy: return (215 + 10 * sin(t * 12), -35 - 10 * sin(t * 12))
+        case .sleeping: return (118, 62)
+        case .confused: return (140, 25)
         }
     }
 
@@ -94,45 +154,78 @@ private struct PikoRenderer {
         return cycle > 4.05 || (mood == .listening && cycle > 1.9 && cycle < 2.0)
     }
 
-    private var bob: CGFloat {
-        switch mood {
+    /// 0 → 1 → 0 over `period` seconds, eased like a CSS ease-in-out keyframe.
+    func wave(_ period: Double, offset: Double = 0) -> CGFloat {
+        CGFloat((1 - cos(2 * .pi * (t + offset) / period)) / 2)
+    }
+
+    /// Whole-body motion, applied around Piko's feet.
+    struct Motion { var dx: CGFloat = 0, dy: CGFloat = 0, rot: Double = 0, sx: CGFloat = 1, sy: CGFloat = 1 }
+
+    private var motion: Motion {
+        if let pose {
+            switch pose {
+            case .sunny, .pointing:
+                let k = wave(pose == .sunny ? 1.1 : 2)
+                return Motion(dy: -16 * k, sx: 1.02 - 0.03 * k, sy: 0.98 + 0.03 * k)
+            case .rainy, .stormy:
+                let k = wave(0.9)
+                return Motion(dy: -30 * k, rot: -3 + 6 * Double(k), sx: 1.04 - 0.06 * k, sy: 0.96 + 0.07 * k)
+            case .cold:
+                return Motion(dx: sin(2 * .pi * t / 0.14) > 0 ? 1.5 : -1.5)
+            case .windy:
+                let k = wave(1.6)
+                return Motion(dx: -6 + 10 * k, rot: -7 + 5 * Double(k))
+            case .foggy:
+                return Motion(dx: -8 + 16 * wave(4))
+            case .sleeping:
+                let k = wave(3.6)
+                return Motion(sx: 1 + 0.025 * k, sy: 1 + 0.04 * k)
+            case .telescope:
+                return Motion(rot: -2 + 4 * Double(wave(3)))
+            }
+        }
+        let bob: CGFloat = switch mood {
         case .happy: -abs(sin(t * 6)) * 14
         case .sleeping: sin(t * 1.2) * 3
         case .listening: sin(t * 3) * 2
         default: sin(t * 2.2) * 4
         }
-    }
-
-    private var tilt: Angle {
-        switch mood {
-        case .listening: .degrees(-4)
-        case .thinking: .degrees(3 + sin(t * 1.5))
-        case .confused: .degrees(-7)
-        default: .zero
+        let tilt: Double = switch mood {
+        case .listening: -4
+        case .thinking: 3 + sin(t * 1.5)
+        case .confused: -7
+        default: 0
         }
+        return Motion(dy: bob, rot: tilt)
     }
 
     // MARK: Draw
 
-    func draw(in ctx: inout GraphicsContext, size: CGSize) {
-        let s = min(size.width / 400, size.height / 380)
-        ctx.translateBy(x: (size.width - 400 * s) / 2, y: (size.height - 380 * s) / 2)
+    /// `ctx` covers logical x -70…470, y 20…420 at `scale` points per unit.
+    func draw(in ctx: inout GraphicsContext, scale s: CGFloat) {
         ctx.scaleBy(x: s, y: s)
-        ctx.translateBy(x: 0, y: -40)   // logical box: x 0…400, y 40…420
+        ctx.translateBy(x: 70, y: -20)
 
-        if showsShadow { drawShadow(&ctx) }
+        let m = motion
+        if showsShadow { drawGround(&ctx, lift: m.dy) }
 
         var c = ctx
-        c.translateBy(x: 200, y: 392 + bob)
-        c.rotate(by: tilt)
+        c.translateBy(x: 200 + m.dx, y: 392 + m.dy)
+        c.rotate(by: .degrees(m.rot))
+        c.scaleBy(x: m.sx, y: m.sy)
         c.translateBy(x: -200, y: -392)
 
-        let sitting = mood == .sleeping
-
         // Arms behind the body
-        let (la, ra) = arms
-        arm(&c, at: CGPoint(x: 100, y: 268), angle: la)
-        arm(&c, at: CGPoint(x: 300, y: 268), angle: ra)
+        if let a = arms {
+            let (la, ra) = a
+            arm(&c, at: CGPoint(x: 100, y: 268), angle: la)
+            if pose == .pointing {
+                arm(&c, at: CGPoint(x: 300, y: 262), angle: ra, length: 118, fingerTip: true)
+            } else {
+                arm(&c, at: CGPoint(x: 300, y: 268), angle: ra, length: pose == .foggy ? 92 : 86)
+            }
+        }
 
         if !sitting {
             for x in [150.0, 250.0] { furEllipse(&c, CGRect(center: CGPoint(x: x, y: 372), rx: 42, ry: 26)) }
@@ -165,11 +258,29 @@ private struct PikoRenderer {
         drawFace(&c)
 
         if sitting { drawSittingFeet(&c) }
-        drawAccessories(&c)
+        if let pose {
+            drawOutfit(pose, &c)
+        } else {
+            if let weather { drawWearables(weather, &c) }
+            drawChatAccessories(&c)
+        }
     }
 
-    private func drawShadow(_ ctx: inout GraphicsContext) {
-        let squash = 1 + bob / 60
+    /// Shadow, or a rippling puddle when it's raining.
+    private func drawGround(_ ctx: inout GraphicsContext, lift: CGFloat) {
+        if weather == .rainy || weather == .stormy {
+            ctx.fill(Path(ellipseIn: CGRect(center: CGPoint(x: 200, y: 394), rx: 170, ry: 22)),
+                     with: .color(Color(red: 150 / 255, green: 195 / 255, blue: 245 / 255, opacity: 0.55)))
+            for (i, (x, y, rx, ry)) in [(120.0, 394.0, 40.0, 8.0), (290.0, 396.0, 46.0, 9.0)].enumerated() {
+                let k = ((t + Double(i) * 0.9) / 1.8).truncatingRemainder(dividingBy: 1)
+                let sc = 0.3 + 1.1 * k
+                ctx.stroke(Path(ellipseIn: CGRect(center: CGPoint(x: x, y: y), rx: rx * sc, ry: ry * sc)),
+                           with: .color(Color(red: 230 / 255, green: 245 / 255, blue: 1, opacity: 0.9 * (1 - k))),
+                           lineWidth: 3)
+            }
+            return
+        }
+        let squash = 1 + lift / 60
         ctx.fill(Path(ellipseIn: CGRect(center: CGPoint(x: 200, y: 400), rx: 128 * squash, ry: 14 * squash)),
                  with: .color(.black.opacity(0.18)))
     }
@@ -183,12 +294,19 @@ private struct PikoRenderer {
                    with: .radialGradient(Gradient(colors: [Color(hex: 0xFFF2A0).opacity(0.95 * pulse), Color(hex: 0xFFD23F).opacity(0)]),
                                          center: center, startRadius: 0, endRadius: r))
         }
+        if pose == .telescope {
+            let k = wave(1.6)
+            let r = 52 * (0.9 + 0.35 * k)
+            c.fill(Path(ellipseIn: CGRect(center: center, rx: r, ry: r)),
+                   with: .radialGradient(Gradient(colors: [Color(hex: 0xFFF2A0).opacity(0.95 * (0.35 + 0.55 * k)), Color(hex: 0xFFD23F).opacity(0)]),
+                                         center: center, startRadius: 0, endRadius: r))
+        }
         let spin = mood == .thinking ? Angle.degrees(t * 90) : .zero
         let star = Path.star(center: center, outer: 37, inner: 17, rotation: spin)
         c.fill(star, with: .radialGradient(Gradient(stops: Self.starStops),
                                            center: CGPoint(x: center.x - 4, y: center.y - 4), startRadius: 0, endRadius: 48))
         c.stroke(star, with: .color(Color(hex: 0xE1A400)), style: StrokeStyle(lineWidth: 5, lineJoin: .round))
-        if mood == .sleeping {
+        if mood == .sleeping || pose == .sleeping {
             c.fill(star, with: .color(Color(hex: 0x3A2210).opacity(0.25)))
         }
     }
@@ -213,22 +331,27 @@ private struct PikoRenderer {
         var gaze = CGPoint(x: look.x * 6, y: look.y * 5)
         if mood == .thinking { gaze = CGPoint(x: 5 + 2 * sin(t), y: -6) }
 
+        func openEye(_ x: CGFloat, r: CGFloat = 21) {
+            let e = CGPoint(x: x + gaze.x, y: 222 + gaze.y)
+            c.fill(Path(ellipseIn: CGRect(center: e, rx: r, ry: r)), with: .color(Color(hex: 0x1C100A)))
+            c.fill(Path(ellipseIn: CGRect(center: CGPoint(x: e.x + 7, y: e.y - 9), rx: 8, ry: 8)), with: .color(.white))
+            c.fill(Path(ellipseIn: CGRect(center: CGPoint(x: e.x - 7, y: e.y + 9), rx: 3.6, ry: 3.6)), with: .color(.white))
+            c.fill(Path.sparkle(center: CGPoint(x: e.x + 9, y: e.y + 9), r: 7), with: .color(.white.opacity(0.9)))
+        }
+        func happyEye(_ x: CGFloat) {
+            var p = Path()
+            p.move(to: CGPoint(x: x - 17, y: 228)); p.addQuadCurve(to: CGPoint(x: x + 17, y: 228), control: CGPoint(x: x, y: 204))
+            c.stroke(p, with: .color(Self.line), style: stroke)
+        }
+
         switch eyes {
         case .open, .wide:
-            let r: CGFloat = eyes == .wide ? 24 : 21
-            for x in [150.0, 250.0] {
-                let e = CGPoint(x: x + gaze.x, y: 222 + gaze.y)
-                c.fill(Path(ellipseIn: CGRect(center: e, rx: r, ry: r)), with: .color(Color(hex: 0x1C100A)))
-                c.fill(Path(ellipseIn: CGRect(center: CGPoint(x: e.x + 7, y: e.y - 9), rx: 8, ry: 8)), with: .color(.white))
-                c.fill(Path(ellipseIn: CGRect(center: CGPoint(x: e.x - 7, y: e.y + 9), rx: 3.6, ry: 3.6)), with: .color(.white))
-                c.fill(Path.sparkle(center: CGPoint(x: e.x + 9, y: e.y + 9), r: 7), with: .color(.white.opacity(0.9)))
-            }
+            for x in [150.0, 250.0] { openEye(x, r: eyes == .wide ? 24 : 21) }
         case .happy:
-            for x in [150.0, 250.0] {
-                var p = Path()
-                p.move(to: CGPoint(x: x - 17, y: 228)); p.addQuadCurve(to: CGPoint(x: x + 17, y: 228), control: CGPoint(x: x, y: 204))
-                c.stroke(p, with: .color(Self.line), style: stroke)
-            }
+            for x in [150.0, 250.0] { happyEye(x) }
+        case .wink:
+            happyEye(150)
+            openEye(250)
         case .squint:
             var p = Path()
             p.move(to: CGPoint(x: 136, y: 210)); p.addLine(to: CGPoint(x: 162, y: 222)); p.addLine(to: CGPoint(x: 136, y: 234))
@@ -288,35 +411,10 @@ private struct PikoRenderer {
         }
     }
 
-    private func drawAccessories(_ c: inout GraphicsContext) {
+    private func drawChatAccessories(_ c: inout GraphicsContext) {
         switch mood {
         case .sleeping:
-            var cap = Path()
-            cap.move(to: CGPoint(x: 86, y: 182))
-            cap.addQuadCurve(to: CGPoint(x: 214, y: 64), control: CGPoint(x: 100, y: 66))
-            cap.addQuadCurve(to: CGPoint(x: 356, y: 150), control: CGPoint(x: 306, y: 64))
-            cap.addQuadCurve(to: CGPoint(x: 316, y: 182), control: CGPoint(x: 320, y: 130))
-            cap.closeSubpath()
-            outlined(&c, cap, Color(hex: 0x7166D8))
-            for (x, y, r) in [(150.0, 117.0, 10.0), (250.0, 101.0, 7.0), (300.0, 133.0, 7.0)] {
-                c.fill(Path.sparkle(center: CGPoint(x: x, y: y), r: r), with: .color(Color(hex: 0xFFE27A)))
-            }
-            var band = Path()
-            band.move(to: CGPoint(x: 76, y: 170))
-            band.addQuadCurve(to: CGPoint(x: 324, y: 170), control: CGPoint(x: 200, y: 144))
-            band.addLine(to: CGPoint(x: 324, y: 198))
-            band.addQuadCurve(to: CGPoint(x: 76, y: 198), control: CGPoint(x: 200, y: 172))
-            band.closeSubpath()
-            outlined(&c, band, Color(hex: 0xF4F1FF))
-            outlined(&c, Path(ellipseIn: CGRect(center: CGPoint(x: 358, y: 156), rx: 23, ry: 23)), Color(hex: 0xF4F1FF))
-            for i in 0..<3 {
-                let phase = (t / 3 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
-                let size = 26 + 14 * phase
-                c.opacity = 1 - phase
-                c.draw(Text(i == 2 ? "Z" : "z").font(.system(size: size, weight: .heavy, design: .rounded)).foregroundStyle(Color(hex: 0x7166D8)),
-                       at: CGPoint(x: 330 + 40 * phase, y: 100 - 60 * phase))
-            }
-            c.opacity = 1
+            drawNightcap(&c, snoring: true)
 
         case .thinking:
             for i in 0..<3 {
@@ -356,29 +454,33 @@ private struct PikoRenderer {
 
     // MARK: Primitives
 
-    private func arm(_ ctx: inout GraphicsContext, at p: CGPoint, angle: CGFloat, length: CGFloat = 86) {
+    func arm(_ ctx: inout GraphicsContext, at p: CGPoint, angle: CGFloat, length: CGFloat = 86, fingerTip: Bool = false) {
         var c = ctx
         c.translateBy(x: p.x, y: p.y)
         c.rotate(by: .degrees(angle))
         let rect = CGRect(x: -14, y: -21, width: length, height: 42)
         fur(&c, Path(roundedRect: rect, cornerRadius: 21), bounds: rect)
+        if fingerTip {
+            let tip = CGRect(x: 92, y: -30, width: 34, height: 18)
+            fur(&c, Path(roundedRect: tip, cornerRadius: 9), bounds: tip, lineWidth: 5)
+        }
     }
 
-    private func furEllipse(_ c: inout GraphicsContext, _ rect: CGRect) {
+    func furEllipse(_ c: inout GraphicsContext, _ rect: CGRect) {
         fur(&c, Path(ellipseIn: rect), bounds: rect)
     }
 
     /// Fill with the fur gradient (highlight up-left, like the SVG's objectBoundingBox gradient) and outline.
-    private func fur(_ c: inout GraphicsContext, _ path: Path, bounds b: CGRect) {
+    func fur(_ c: inout GraphicsContext, _ path: Path, bounds b: CGRect, lineWidth: CGFloat = PikoRenderer.sw) {
         let center = CGPoint(x: b.minX + b.width * 0.4, y: b.minY + b.height * 0.32)
         c.fill(path, with: .radialGradient(Gradient(stops: Self.furStops), center: center,
                                            startRadius: 0, endRadius: max(b.width, b.height) * 0.78))
-        c.stroke(path, with: .color(Self.line), style: StrokeStyle(lineWidth: Self.sw, lineJoin: .round))
+        c.stroke(path, with: .color(Self.line), style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round))
     }
 
-    private func outlined(_ c: inout GraphicsContext, _ path: Path, _ color: Color) {
+    func outlined(_ c: inout GraphicsContext, _ path: Path, _ color: Color, lineWidth: CGFloat = PikoRenderer.sw) {
         c.fill(path, with: .color(color))
-        c.stroke(path, with: .color(Self.line), style: StrokeStyle(lineWidth: Self.sw, lineJoin: .round))
+        c.stroke(path, with: .color(Self.line), style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round))
     }
 }
 
@@ -436,5 +538,18 @@ extension Color {
                 }
             }
         }.padding()
+    }
+}
+
+#Preview("Weather") {
+    ScrollView {
+        LazyVGrid(columns: [GridItem(), GridItem()]) {
+            ForEach(WeatherMood.allCases) { w in
+                VStack {
+                    PikoView(mood: .idle, weather: w).frame(height: 160)
+                    Text(w.rawValue).font(.caption)
+                }
+            }
+        }.padding(40)
     }
 }
