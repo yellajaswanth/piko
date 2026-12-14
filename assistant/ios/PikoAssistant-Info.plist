@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Keeps the mic recording while you switch to another app. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>processing</string>
+	</array>
+	<!-- Reminders and events from your dumps. Calendar access is add-only. -->
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Piko adds the reminders you mention in a brain dump to your Reminders.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Piko adds the events you mention in a brain dump to your calendar. It never reads your calendar.</string>
+	<!-- The evening tidy of today's daily note. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>dev.piko.assistant.tidy</string>
+	</array>
+</dict>
+</plist>
