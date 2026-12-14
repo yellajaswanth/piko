@@ -12,6 +12,9 @@ final class NotesStore {
     /// Reminders and events added to Apple's apps for this dump.
     private(set) var added: [AppleOrganizer.Added] = []
     private let organizer = AppleOrganizer()
+    /// Claude's plan for a dump whose filing failed part way. Trying again reuses it (instead
+    /// of asking Claude for a differently worded one), and anything already written is skipped.
+    private var unfinished: (dump: String, plan: FilingPlan)?
 
     let vault = Vault()
     let ears = Transcriber()
@@ -49,7 +52,8 @@ final class NotesStore {
     }
 
     func file() async {
-        guard !ears.isListening, !ears.isCatchingUp else { return }
+        // One filing at a time: a quick double tap on "File it" used to file the same dump twice.
+        guard phase != .filing, phase != .filed, !ears.isListening, !ears.isCatchingUp else { return }
         let dump = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !dump.isEmpty else { return }
         guard let key = Keychain.apiKey, !key.isEmpty else { phase = .failed(NoteTakerError.noKey.localizedDescription); return }
@@ -65,9 +69,15 @@ final class NotesStore {
             let starter = vault.newDailyNote(for: now)
             let todayDoc = vault.read(today)
 
-            let plan = try await NoteTaker(apiKey: key).plan(
-                dump: dump, vaultMap: vault.map(), preferences: PikoFiles.preferences,
-                todayNote: today, todayOutline: Vault.headings(todayDoc ?? starter), todayExists: todayDoc != nil, now: now)
+            let plan: FilingPlan
+            if let unfinished, unfinished.dump == dump {
+                plan = unfinished.plan
+            } else {
+                plan = try await NoteTaker(apiKey: key).plan(
+                    dump: dump, vaultMap: vault.map(), preferences: PikoFiles.preferences,
+                    todayNote: today, todayOutline: Vault.headings(todayDoc ?? starter), todayExists: todayDoc != nil, now: now)
+                unfinished = (dump, plan)
+            }
 
             // Follow the vault as it is: anything not aimed at an existing note (or at a
             // template) goes into today's daily note. Piko never invents files or folders.
@@ -95,6 +105,7 @@ final class NotesStore {
                 if n.path == today { n.content = Vault.stamp(n.content, time: time) }
                 return n
             }, reminders: plan.reminders, events: plan.events, learned: plan.learned, summary: plan.summary)
+            unfinished = nil
             added = await organizer.add(reminders: plan.reminders, events: plan.events)
             newNotes = created
             phase = .filed
@@ -105,6 +116,7 @@ final class NotesStore {
 
     func startOver() {
         draft = ""
+        unfinished = nil
         startedAt = nil
         plan = nil
         newNotes = []

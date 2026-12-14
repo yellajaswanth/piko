@@ -11,12 +11,16 @@ import Foundation
 /// - the last tidy can be undone.
 @Observable
 final class DayTidier {
-    enum State: Equatable { case idle, working, done(String), failed(String) }
+    enum State: Equatable { case idle, working, done, failed(String) }
 
     private(set) var state: State = .idle
     /// The last automatic tidy's problem, shown in Settings (automatic runs never pop up errors).
     private(set) var autoProblem: String? = UserDefaults.standard.string(forKey: "autoTidyProblem")
     private var last: (path: String, before: String, after: String)?
+    /// What the last tidy or change did: summary, fixes, removals, questions.
+    private(set) var result: TidyResult?
+    /// Which day the last result was for, e.g. "2026-12-13".
+    private(set) var resultDay = ""
     var canUndo: Bool { last != nil }
     let vault: Vault
 
@@ -36,14 +40,15 @@ final class DayTidier {
 
     // MARK: - Tidying
 
-    /// Tidies the daily note for `date`. Returns true if it did.
+    /// Tidies the daily note for `date`, or with `request`, makes just that change. Returns true if it did.
     @discardableResult
-    func tidy(day date: Date = .now, automatic: Bool = false) async -> Bool {
+    func tidy(day date: Date = .now, request: String = "", automatic: Bool = false) async -> Bool {
         guard state != .working else { return false }
         state = .working
         do {
-            let summary = try await run(date)
-            state = .done(summary)
+            result = try await run(date, request: request)
+            resultDay = Vault.dayString(date)
+            state = .done
             if automatic { setAutoProblem(nil) }
             return true
         } catch {
@@ -57,7 +62,7 @@ final class DayTidier {
         }
     }
 
-    private func run(_ date: Date) async throws -> String {
+    private func run(_ date: Date, request: String) async throws -> TidyResult {
         guard let key = Keychain.apiKey, !key.isEmpty else { throw NoteTakerError.noKey }
         vault.refreshDailyNotes()
         let path = vault.dailyPath(for: date)
@@ -69,16 +74,21 @@ final class DayTidier {
         else { throw TidyError.nothing(path) }
 
         let (frontmatter, body) = Vault.splitFrontmatter(original)
-        let result = try await NoteTaker(apiKey: key).tidy(note: body, day: day, preferences: PikoFiles.preferences)
+        let result = try await NoteTaker(apiKey: key).tidy(note: body, day: day, preferences: PikoFiles.preferences,
+                                                           names: vault.vocabulary(), request: request)
         let rewritten = result.note.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
-        if let problem = Vault.tidyProblem(original: body, rewritten: rewritten) { throw TidyError.unsafe(problem) }
+        if rewritten == body.trimmingCharacters(in: .whitespacesAndNewlines) + "\n" { return result }
+        if let problem = Vault.tidyProblem(original: body, rewritten: rewritten, removed: result.removed,
+                                           asked: !request.trimmingCharacters(in: .whitespaces).isEmpty) {
+            throw TidyError.unsafe(problem)
+        }
 
         let full = frontmatter + rewritten
         PikoFiles.backup(original, day: day)
         try vault.replace(path, with: full, ifStill: original)
         last = (path, original, full)
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: "tidied-" + day)
-        return result.summary
+        return result
     }
 
     /// Puts the note back the way it was before the last tidy (if it hasn't been edited since).
@@ -87,6 +97,7 @@ final class DayTidier {
         do {
             try vault.replace(last.path, with: last.before, ifStill: last.after)
             self.last = nil
+            result = nil
             state = .idle
         } catch {
             state = .failed("Couldn't undo: \(error.localizedDescription) The original is in Piko › Backups.")

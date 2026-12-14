@@ -300,18 +300,23 @@ final class Vault {
         return (String(doc[..<end.upperBound]), String(doc[end.upperBound...]))
     }
 
-    /// Why a rewritten note can't be trusted, or nil if everything in the original survived:
-    /// the same open and done tasks, every time stamp, link, embed, URL and tag.
-    static func tidyProblem(original: String, rewritten: String) -> String? {
+    /// Why a rewritten note can't be trusted, or nil if everything in the original is either still
+    /// there or listed in `removed`: tasks (open and done), time stamps, links, embeds, URLs and tags.
+    /// `asked`: they asked for a specific change, which may tick tasks off.
+    static func tidyProblem(original: String, rewritten: String, removed: [String] = [], asked: Bool = false) -> String? {
+        let gone = removed.joined(separator: "\n")
         func tasks(_ s: String, done: Bool) -> Int {
             s.components(separatedBy: "\n").filter {
                 let t = $0.trimmingCharacters(in: .whitespaces).lowercased()
                 return t.hasPrefix(done ? "- [x]" : "- [ ]")
             }.count
         }
-        if tasks(original, done: false) != tasks(rewritten, done: false) || tasks(original, done: true) != tasks(rewritten, done: true) {
-            return "it would have changed your tasks"
-        }
+        let openLost = tasks(original, done: false) - tasks(rewritten, done: false)
+        let doneLost = tasks(original, done: true) - tasks(rewritten, done: true)
+        let ticked = asked ? max(0, -doneLost) : 0   // open tasks they asked to mark done
+        if doneLost < 0, !asked { return "it would have changed which tasks are done" }
+        if doneLost > tasks(gone, done: true) { return "it would have dropped a done task without saying so" }
+        if openLost > tasks(gone, done: false) + ticked { return "it would have dropped a task without saying so" }
         func all(_ s: String, _ pattern: Regex<Substring>) -> [String] {
             s.matches(of: pattern).filter { m in
                 // A "#tag" only counts at the start of a line or after a space (not "C#" or "page#part").
@@ -321,20 +326,36 @@ final class Vault {
         }
         let patterns: [Regex<Substring>] = [/\[\d{1,2}:\d{2}\]/, /!?\[\[[^\]]+\]\]/, /https?:\/\/[^\s)\]>]+/, /#[A-Za-z][\w\/-]*/]
         for pattern in patterns {
-            var left = all(rewritten, pattern)
+            var left = all(rewritten, pattern) + all(gone, pattern)   // what's kept, plus what's declared removed
             for item in all(original, pattern) {
-                guard let i = left.firstIndex(of: item) else { return "it would have lost \(item)" }
+                guard let i = left.firstIndex(of: item) else { return "it would have lost \(item) without saying so" }
                 left.remove(at: i)
             }
         }
         let size = { (s: String) in s.filter { !$0.isWhitespace }.count }
-        if size(rewritten) < size(original) * 6 / 10 { return "it would have shortened the note too much" }
+        if size(rewritten) + size(gone) < size(original) / 2 { return "it would have shortened the note too much" }
+        // Every line must survive in substance (most of its words still somewhere in the note) or be listed as removed.
+        let kept = words(rewritten + "\n" + gone)
+        for line in original.components(separatedBy: "\n") where !line.hasPrefix("#") {
+            let own = words(line)
+            guard own.count >= 2 else { continue }
+            if Double(own.filter(kept.contains).count) / Double(own.count) < 0.5 {
+                return "it would have dropped \u{201C}\(line.trimmingCharacters(in: .whitespaces))\u{201D} without saying so"
+            }
+        }
         return nil
+    }
+
+    /// The meaningful words of a text, lowercased (no time stamps, checkboxes or short words).
+    private static func words(_ text: String) -> Set<String> {
+        Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 && !$0.allSatisfy(\.isNumber) })
     }
 
     /// Inserts at the end of the section whose heading text matches (`## Tasks`, `### Fuel-logger`…),
     /// or adds a new `## section` at the end of the note.
     static func insert(_ text: String, under section: String, in doc: String) -> String {
+        // Already there word for word (same text, same time stamp): adding it again would duplicate it.
+        if !text.isEmpty, doc.contains(text) { return doc }
         var lines = doc.components(separatedBy: "\n")
         let wanted = section.trimmingCharacters(in: CharacterSet(charactersIn: "# ").union(.whitespaces))
         // No section: add to the end of the note (for notes that are just a list).

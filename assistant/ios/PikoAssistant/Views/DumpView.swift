@@ -18,35 +18,16 @@ struct DumpView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if store.tidier.state == .working {
-                        ProgressView()
-                    } else {
-                        Button("Tidy today's note", systemImage: "wand.and.stars") {
-                            Task { await store.tidier.tidy() }
-                        }
-                        .disabled(store.phase == .filing)
-                    }
-                }
+                ToolbarItem(placement: .topBarLeading) { WandMenu() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { showSettings = true }
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
-            .alert(tidyTitle, isPresented: tidyShown) {
-                if case .done = store.tidier.state {
-                    if let path = store.tidier.lastPath, let link = obsidianLink(path) {
-                        Button("Open in Obsidian") { openURL(link); store.tidier.dismiss() }
-                    }
-                    if store.tidier.canUndo { Button("Undo") { store.tidier.undo() } }
-                }
+            .alert("Couldn't change the note", isPresented: tidyFailed) {
                 Button("OK", role: .cancel) { store.tidier.dismiss() }
             } message: {
-                switch store.tidier.state {
-                case .done(let summary): Text(summary + "\nA copy of the note before is in Piko › Backups.")
-                case .failed(let why): Text(why)
-                default: Text("")
-                }
+                if case .failed(let why) = store.tidier.state { Text(why) }
             }
             .onAppear { if !store.hasKey { showSettings = true } }
         }
@@ -230,15 +211,9 @@ struct DumpView: View {
 
     @Environment(\.openURL) private var openURL
 
-    private var tidyTitle: String {
-        if case .failed = store.tidier.state { return "Couldn't tidy" }
-        return "Today's note is tidy"
-    }
-
-    private var tidyShown: Binding<Bool> {
-        Binding(get: {
-            switch store.tidier.state { case .done, .failed: true; default: false }
-        }, set: { if !$0 { store.tidier.dismiss() } })
+    private var tidyFailed: Binding<Bool> {
+        Binding(get: { if case .failed = store.tidier.state { true } else { false } },
+                set: { if !$0 { store.tidier.dismiss() } })
     }
 
     private func obsidianLink(_ path: String) -> URL? {
