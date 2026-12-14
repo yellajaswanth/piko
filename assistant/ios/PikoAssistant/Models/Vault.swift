@@ -271,6 +271,25 @@ final class Vault {
         if changed { throw VaultError.changed(path) }
     }
 
+    /// Ticks the task on `line` (matched exactly) on or off. Returns the line as it now reads.
+    /// Throws `.changed` if the line isn't in the note any more (edited meanwhile).
+    @discardableResult
+    func setTask(_ line: String, done: Bool, in path: String) throws -> String {
+        guard let url = url(for: path) else { throw VaultError.badPath(path) }
+        var updated: String?
+        try update(url, path: path) { current in
+            var lines = (current ?? "").components(separatedBy: "\n")
+            guard let i = lines.firstIndex(of: line) else { return current ?? "" }
+            let (from, to) = done ? ("- [ ] ", "- [x] ") : ("- [x] ", "- [ ] ")
+            guard let r = lines[i].range(of: from) ?? (done ? nil : lines[i].range(of: "- [X] ")) else { return current ?? "" }
+            lines[i].replaceSubrange(r, with: to)
+            updated = lines[i]
+            return lines.joined(separator: "\n")
+        }
+        guard let updated else { throw VaultError.changed(path) }
+        return updated
+    }
+
     // MARK: - Time stamps and tidying
 
     /// Puts "[09:30] " at the start of each top-level item (after the checkbox for tasks).

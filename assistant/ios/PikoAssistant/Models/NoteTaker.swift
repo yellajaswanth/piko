@@ -164,6 +164,8 @@ struct NoteTaker {
     other copy in `removed`.
     - Fragments with no recoverable meaning (garbled speech-to-text like "My question is going on"): take \
     them out and put each in `removed`. Don't ask about them.
+    - Decisions they made start with "Decided: " (add the prefix where it's missing; that's not a change \
+    to list). Don't turn plans, ideas or options into decisions.
     - Use their names for projects and people. Add no comments, connections or interpretations of your own.
     - Follow <preferences>; they are the person's own rules.
 
@@ -226,7 +228,8 @@ struct NoteTaker {
     precise, professional language with a strong vocabulary (in their field's own terms where it fits). \
     Lead with the verb or the subject. A reader should get each point at a glance.
     - Shape each thought for what it is: tasks as "- [ ] " with a clear action verb and any deadline; \
-    decisions and facts as plain statements; open questions ending in "?"; ideas stated crisply with the \
+    decisions as "Decided: …" (always that prefix, so they can be found later); facts as plain \
+    statements; open questions ending in "?"; ideas stated crisply with the \
     reasoning they gave. Use short markdown bullets (nested bullets for supporting detail), matching how \
     their notes look.
     - Keep everything they actually said, including their reasons, doubts and names. Sharpen the wording, \

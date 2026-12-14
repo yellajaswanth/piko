@@ -20,6 +20,9 @@ struct DumpView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { WandMenu() }
                 ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { ThreadsView() } label: { Label("Threads", systemImage: "square.stack.3d.up") }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { showSettings = true }
                 }
             }
